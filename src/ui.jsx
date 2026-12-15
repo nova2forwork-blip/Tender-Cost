@@ -829,7 +829,7 @@ function UserMenu({ session, onLogout }) {
         style={{display:"flex",alignItems:"center",gap:8,border:`1px solid ${T.cardBorder}`,background:"#fff",borderRadius:999,padding:"3px 10px 3px 3px",cursor:"pointer",minHeight:36}}>
         <span style={{width:28,height:28,borderRadius:"50%",background:T.blueLight,color:T.blue,display:"grid",placeItems:"center",fontWeight:700,fontSize:12}}>{initial}</span>
         <span className="um-name" style={{fontSize:13,fontWeight:600,color:T.textPrimary,maxWidth:140,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{session.name}</span>
-        <Ico name="chevrons" size={14} color={T.textMuted} />
+        <span className="um-chev" style={{display:"flex"}}><Ico name="chevrons" size={14} color={T.textMuted} /></span>
       </button>
       {open && (
         <div role="menu" style={{position:"absolute",right:0,top:"calc(100% + 6px)",zIndex:60,minWidth:220,background:"#fff",border:`1px solid ${T.cardBorder}`,borderRadius:12,boxShadow:"0 12px 32px rgba(15,23,42,0.16)",padding:8}}>
@@ -867,6 +867,7 @@ const DEPT_STYLE = {
 };
 // deptSwitch = { label, title, onClick } → ปุ่มสลับไปดูอีกแผนก (บัญชี ↔ จัดซื้อแบบดูอย่างเดียว)
 // viewOnly   = true → ป้าย "ดูอย่างเดียว" ต่อท้ายชื่อแผนก
+// จอไม่เกิน 1100px: ปุ่มสลับแผนกและป้ายดูอย่างเดียวเหลือแค่ไอคอน (ข้อความยังอยู่ใน aria-label/title) ไม่งั้นชื่อโครงการถูกบีบเหลือ 0 และปุ่มทับ sync/ผู้ใช้
 function Shell({ role, color, project, onBack, onHome, onDept, children, syncedAt, syncing, session, onLogout, deptSwitch = null, viewOnly = false }) {
   const dept = DEPT_STYLE[role] || DEPT_STYLE.qs;
   const iconBtn = { border:`1px solid ${T.cardBorder}`, background:"#fff", color:T.textSecondary, cursor:"pointer", borderRadius:8, width:36, height:36, display:"grid", placeItems:"center", flexShrink:0 };
@@ -894,15 +895,15 @@ function Shell({ role, color, project, onBack, onHome, onDept, children, syncedA
             <span style={{background:dept.bg,color:dept.color,borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,whiteSpace:"nowrap",flexShrink:0}}>{dept.label()}</span>
           )}
           {viewOnly && (
-            <span data-view-only title={t("ดูข้อมูลได้ แต่แก้ไขไม่ได้","You can view but not edit")}
+            <span data-view-only title={t("ดูข้อมูลได้ แต่แก้ไขไม่ได้","You can view but not edit")} aria-label={t("ดูอย่างเดียว","View only")}
               style={{background:"#f1f5f9",color:T.textSecondary,border:`1px solid ${T.cardBorder}`,borderRadius:6,padding:"2px 7px",fontSize:11.5,fontWeight:650,whiteSpace:"nowrap",flexShrink:0,display:"inline-flex",alignItems:"center",gap:4}}>
-              <Ico name="eye" size={13} />{t("ดูอย่างเดียว","View only")}
+              <Ico name="eye" size={13} /><span className="vo-lbl">{t("ดูอย่างเดียว","View only")}</span>
             </span>
           )}
           {deptSwitch && (
-            <button data-dept-switch onClick={deptSwitch.onClick} title={deptSwitch.title || deptSwitch.label}
+            <button data-dept-switch className={deptSwitch.icon ? "ds-icon" : undefined} onClick={deptSwitch.onClick} title={deptSwitch.title || deptSwitch.label} aria-label={deptSwitch.label}
               style={{border:`1px solid ${T.cardBorder}`,background:"#fff",color:T.textSecondary,borderRadius:8,padding:"4px 10px",fontSize:12.5,fontWeight:650,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0,display:"inline-flex",alignItems:"center",gap:5}}>
-              {deptSwitch.icon && <Ico name={deptSwitch.icon} size={14} />}{deptSwitch.label}
+              {deptSwitch.icon && <Ico name={deptSwitch.icon} size={14} />}<span className="ds-lbl">{deptSwitch.label}</span>
             </button>
           )}
         </nav>
