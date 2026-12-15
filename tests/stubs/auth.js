@@ -1,0 +1,11 @@
+export const ROLE_LABELS = { qs: "QS", procurement: "จัดซื้อ", accounting: "บัญชี", admin: "Admin" };
+export const getSession = () => window.__SESSION || null;
+export const setSession = () => {};
+export const clearSession = () => { window.__SESSION = null; };
+export const verifyLogin = async () => window.__NEXT_SESSION || window.__SESSION;
+export const loadUsers = async () => window.__USERS || [];
+export const createUser = async () => window.__USERS || [];
+export const resetPassword = async (u) => { if (window.__FAIL_ADMIN) throw new Error("edge function down"); return u; };
+export const toggleActive = async (u, id) => u.map(x => x.id === id ? { ...x, active: !x.active } : x);
+export const deleteUser = async (u) => u;
+export const loadLogs = async () => [];

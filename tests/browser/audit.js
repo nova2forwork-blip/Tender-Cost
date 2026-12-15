@@ -1,0 +1,165 @@
+// เปิดแอปจริงใน Chromium แล้วเทียบตัวเลขทุกหน้า + Excel กับเครื่องคิดเลขอิสระ (oracle.js)
+// ใช้: node tests/browser/audit.js [จำนวนโครงการสุ่ม=3] [seed เริ่มต้น=1] [ไฟล์ข้อมูลจริง.json]   (ไฟล์ข้อมูลจริงห้ามอยู่ใน repo)
+const launch = require("./launch.js"), fs = require("fs"), path = require("path");
+const { buildApp, SRC } = require("../build.js"), { createOracle, r2, addDays, today } = require("./oracle.js");
+const N = parseInt(process.argv[2] || "3", 10), SEED0 = parseInt(process.argv[3] || "1", 10), REAL = process.argv[4] && JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+const coreTxt = fs.readFileSync(path.join(SRC, "core.jsx"), "utf8"), a0 = coreTxt.indexOf("const ACCOUNTS = [");
+const ACCOUNTS = [...coreTxt.slice(a0, coreTxt.indexOf("];", a0)).matchAll(/code:"(\d+)",\s*name:"([^"]*)",\s*group:"([^"]*)"/g)].map(m => ({ code: m[1], name: m[2], group: m[3] }));
+
+function gen(seed) {
+  let s = seed * 7919 + 13; const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = (a) => a[Math.floor(rnd() * a.length)], chance = (p) => rnd() < p, money = (lo, hi) => r2(lo + rnd() * (hi - lo)), ago = (lo, n) => d(-(lo + Math.floor(rnd() * n)));
+  const T = today(), d = (k) => addDays(T, k);
+  const codes = ACCOUNTS.map(a => [rnd(), a.code]).sort((a, b) => a[0] - b[0]).slice(0, 14).map(x => x[1]);
+  const tenders = { $saved: true }; codes.slice(0, 10).forEach(c => { tenders[c] = chance(0.15) ? 0 : money(10000, 3000000); });
+  const extra = [{ code: `EX-g${seed}a`, name: `Extra item A ${seed}`, group: "Other" }]; if (chance(0.5)) extra.push({ code: `EX-g${seed}b`, name: `Extra item B ${seed}`, group: "Materials" });
+  extra.forEach(e => { tenders[e.code] = money(5000, 900000); });
+  const hidden = [codes[10], codes[11]], additions = {};                      // codes[11] มี PO → ต้องไม่หายจากยอดรวม
+  [d(-150), d(-60), d(-10)].map(x => x.slice(0, 7)).forEach((m, mi) => {
+    const o = { $saved: true };
+    if (mi === 1) { o.$columns = [{ id: "k1", name: "Col one" }, { id: "k2", name: "Col two" }];
+      codes.slice(0, 6).forEach(c => { if (!chance(0.6)) return; const a = money(-5000, 80000), b = money(0, 40000); o[`${c}:k1`] = a; o[`${c}:k2`] = b; o[c] = r2(a + b); });
+    } else codes.slice(0, 8).concat(extra.map(e => e.code)).forEach(c => { if (chance(0.5)) o[c] = money(-20000, 250000); });
+    additions[m] = o;
+  });
+  const poCodes = [...codes.slice(0, 9), codes[11], codes[12], extra[0].code];   // codes[12] ไม่มีงบ
+  const R = (k, p, pa, a, aa) => ({ id: "r" + k, planDate: p || "", planAmount: pa != null ? String(pa) : "", actualDate: a || "", actualAmount: aa != null ? String(aa) : "" });
+  const kinds = {
+    future: (x) => [R(1, d(5 + Math.floor(rnd() * 60)), x)], late: (x) => [R(1, ago(3, 60), x)], noplan: () => [R(1)], dateonly: (x) => [R(1, d(-30), x, d(-10))], futureact: (x) => [R(1, d(-3), x, d(4), x)],
+    full1: (x) => { const a = ago(1, 120); return [R(1, a, x, a, x)]; },
+    full2: (x) => { const h = r2(x * 0.4), g = r2(x - h); return [R(1, d(-90), h, ago(40, 50), h), R(2, d(-20), g, ago(1, 30), g)]; },
+    partial: (x) => { const h = r2(x * 0.3); return [R(1, d(-70), h, ago(35, 40), h), R(2, pick([d(-5), d(20)]), r2(x - h))]; },
+    short: (x) => [R(1, d(-100), null, ago(60, 40), r2(x * 0.25)), R(2, "", null, ago(1, 50), r2(x * 0.3))],
+  };
+  const po = [...Array(12 + Math.floor(rnd() * 14))].map((_, i) => {
+    const items = [...Array(chance(0.25) ? 2 : 1)].map((_, k) => { const amt = money(1000, 900000); return { id: `it${k}`, code: pick(poCodes), amount: String(amt), store: chance(0.3) ? String(money(0, 20000)) : "", ...(chance(0.2) ? { pct: String(Math.round(rnd() * 400) / 10) } : {}), rounds: kinds[pick(Object.keys(kinds))](amt).map(r => ({ ...r, id: `${i}${k}${r.id}` })) }; });
+    const pay = pick(["credit", "credit", "cash"]), status = chance(0.08) ? "Paid" : chance(0.06) ? "Invoiced" : "PO Issued";
+    return { id: `P${seed}_${i}`, date: ago(0, 200), status, ...(status === "Paid" ? { paidDate: d(-2) } : {}), supplier: { name: pick(["Alpha", "Beta", "Gamma", "Delta"]), poNumber: `PO-${seed}-${i}` }, paymentType: pay, creditDays: pay === "cash" ? "" : pick([30, 45, 60, 0, ""]), items, history: [] };
+  });
+  const pa = String(money(1000, 300000));
+  const plans = chance(0.6) ? [{ id: "PL" + seed, isPlan: true, date: d(-5), status: "PO Issued", supplier: { name: "", poNumber: "" }, paymentType: "credit", creditDays: 30, items: [{ id: "pli", code: codes[0], amount: pa, rounds: [R("p", d(30), pa)] }], history: [] }] : [];
+  return { name: `Audit ${seed}`, tenders, additions, extra, hidden, po, plans };
+}
+
+const clean = (s) => String(s ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+const toNum = (t) => (/^[(-]/.test(t) ? -1 : 1) * parseFloat(t.replace(/[(),-]/g, ""));
+const numOf = (s) => { const m = clean(s).match(/\(?-?[\d,]*\d(\.\d+)?\)?/); return m ? toNum(m[0]) : NaN; };
+const decimals = (s) => (clean(s).match(/-?[\d,]+\.\d\d/g) || []).map(toNum);
+const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : (v / 1e3).toFixed(0) + "K";
+
+(async () => {
+  const url = await buildApp(), browser = await launch(), results = [];
+  const projects = [...(REAL ? [REAL] : []), ...[...Array(N)].map((_, i) => gen(SEED0 + i))];
+  for (const P of projects) {
+    const O = createOracle({ accounts: ACCOUNTS, ...P }), start = results.length;
+    let area = ""; const ok = (check, cond, detail = "") => results.push({ project: P.name, area, check, ok: !!cond, detail: cond ? "" : String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300) });
+    const eq = (check, got, exp, tol) => ok(check, near(got, exp, tol), `หน้าจอ ${got} · ควรเป็น ${exp}`), eq1 = (c, g, e) => eq(c, g, Math.round(e), 1);
+    const KV = { "tcs-projects": [{ id: "p1", name: P.name, area: "1", panels: "1", createdAt: "2025-01-01T00:00:00Z" }], "tcs-tenders-p1": P.tenders, "tcs-additions-p1": P.additions, "tcs-extra-p1": P.extra, "tcs-hidden-p1": P.hidden, "tcs-po-p1": P.po, "tcs-inplan-p1": P.plans };
+    const visit = async (name, role, fn, enter = true) => {
+      area = name; const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } }), errors = []; page.setDefaultTimeout(5000);
+      page.on("pageerror", e => errors.push(e.message)); await page.route(/^https?:/, r => r.abort());
+      await page.addInitScript((a) => { window.__SESSION = { id: "u1", name: "A", role: a.role }; window.__KV = a.kv; }, { kv: KV, role });
+      await page.goto(url); if (enter) await page.getByText(P.name, { exact: true }).first().click(); await page.waitForTimeout(400);
+      const text = (sel, dflt = "") => page.locator(sel).first().innerText({ timeout: 1500 }).catch(() => dflt);
+      const card = async (label) => numOf(await page.locator(".stat-card", { hasText: label }).first().locator(".stat-val").innerText({ timeout: 1500 }).catch(() => ""));
+      const sheets = async () => { await page.evaluate(() => { window.__SHEETS.length = 0; window.__WS = []; }); await page.locator("button", { hasText: /Export/ }).first().click(); await page.waitForTimeout(600); return page.evaluate(() => window.__SHEETS); };
+      try { await fn({ page, text, card, sheets }); } catch (e) { ok("เดินหน้าจอจนจบ", false, e.message); }
+      area = name; ok("ไม่มี error ในหน้า", !errors.length, errors.join(" | ")); await page.close();
+    };
+    const poCodes = [...new Set(P.po.flatMap(p => p.items.map(it => it.code)))];
+
+    await visit("QS", "qs", async ({ page, text, card }) => {
+      eq1("ราคาเดิมรวม", await card("ราคาเดิมรวม"), O.qs.base); eq1("เผื่อเศษ 3%", await card("เผื่อเศษ/สูญเสีย"), O.qs.waste); eq1("งานเพิ่มรวม", await card("งานเพิ่ม"), O.qs.add);
+      eq1("รวมทั้งหมด = ราคาเดิม + 3% + งานเพิ่ม", await card("รวมทั้งหมด"), O.qs.base + O.qs.waste + O.qs.add);
+      const ms = O.months.slice().sort(); if (!ms.length) return;
+      await page.getByText("รายการเพิ่มรายเดือน").click(); await page.waitForTimeout(350);
+      const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), last = ms[ms.length - 1], bf = O.qs.base + O.qs.waste + ms.slice(0, -1).reduce((a, m) => a + sumM(m), 0);
+      eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
+      const ft = decimals(await text(".mscroll tfoot")); eq("รายเดือน แถวรวม: ยอดก่อนหน้า", ft[0], bf, 0.02); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
+    });
+
+    await visit("จัดซื้อ", "procurement", async ({ page, text, card, sheets }) => {
+      eq1("งบคงเหลือ = งบ − PO", await card("งบคงเหลือ"), O.budgetTotal - O.committed); eq1("ผูกพันแล้ว", await card("ผูกพันแล้ว"), O.committed); eq1("ชำระแล้ว", await card("ชำระแล้ว"), O.paid);
+      for (const st of ["waiting", "partial", "received", "paid"]) eq(`ชิปสถานะ ${st}`, numOf(await text(`[data-po-filter=${st}]`, "x")), O.stageCount(st), 0);
+      eq("ชิปของเข้าล่าช้า", numOf(await text("[data-attention=late-incoming] b", "0")), O.lateCount, 0);
+      eq("ท้ายตาราง PO = ผูกพัน", numOf(await page.locator("[data-po-table] tfoot td").nth(1).innerText()), O.committed);
+      for (const code of poCodes) {
+        eq(`ยอดกลุ่ม ${code}`, numOf(await page.locator(`tbody[data-po-group='${code}'] tr.po-grp td`).nth(1).innerText().catch(() => "")), O.committedOf(code));
+        const b = O.budgetOf(code), left = b - O.stockOf(code) - O.committedOf(code); if (!(b > 0)) continue;
+        const g = clean(await text(`tbody[data-po-group='${code}'] tr.po-grp`)), word = left < 0 ? "เกินงบ ฿" : "ต้องสั่งเพิ่ม ฿", f = (v) => Math.round(v).toLocaleString("en-US");
+        ok(`หัวกลุ่ม ${code}: งบ + ${left < 0 ? "เกินงบ" : "ต้องสั่งเพิ่ม"}`, g.includes("งบ ฿" + f(b)) && [-1, 0, 1].some(e => g.includes(word + f(Math.abs(left) + e))), `${g} · ควรเป็น ${left}`);
+      }
+      for (const p of P.po.slice(0, 8)) {
+        const ix = await page.locator("tr.po-row").evaluateAll((rs, no) => rs.findIndex(r => (r.cells[0]?.innerText || "").split("\n")[0].trim() === no), p.supplier.poNumber);
+        if (ix < 0) { ok(`รายละเอียด ${p.supplier.poNumber}: หาแถวเจอ`, false); continue; }
+        await page.locator("tr.po-row").nth(ix).click(); await page.waitForTimeout(200);
+        const txt = clean(await page.locator("text=/^ของเข้า .* จ่ายเงิน .แบ่งงวดได้/").locator("xpath=..").innerText().catch(() => "")), got = [...txt.matchAll(/จ่ายแล้ว\s*([\d,]+\.\d\d)/g)].map(m => toNum(m[1])), exp = p.items.map((_, i) => O.itemPaid(p, i));
+        ok(`รายละเอียด ${p.supplier.poNumber}: จ่ายแล้วรายรายการ`, got.length === exp.length && got.every((v, i) => near(v, exp[i])), { got, exp });
+        await page.keyboard.press("Escape"); await page.waitForTimeout(150);
+      }
+      area = "สรุปรหัส";
+      for (const code of poCodes) {
+        await page.locator(`tbody[data-po-group='${code}'] [data-open-code='${code}']`).first().click();
+        const box = page.locator(`[data-code-summary='${code}']`); await box.waitFor();
+        const tile = async (k) => { const t = clean(await box.locator(`[data-code-tile=${k}]`).innerText()); return { v: numOf(t.slice(t.indexOf("฿"))), pct: numOf((t.match(/([\d.,]+)%/) || [])[1]), t }; };
+        const b = O.budgetOf(code), left = r2(b - O.stockOf(code) - O.committedOf(code)), po = await tile("po"), stock = await tile("stock"), bal = await tile("balance"), pct = (v) => Math.round(v / b * 1000) / 10;
+        eq(`${code}: Tender Cost`, numOf(await box.locator("[data-code-budget]").innerText()), b); eq(`${code}: PO`, po.v, O.committedOf(code)); eq(`${code}: Stock`, stock.v, O.stockOf(code));
+        ok(`${code}: ${left < 0 ? "เกินงบ" : "คงเหลือ"} = Tender − Stock − PO`, near(bal.v, Math.abs(left)) && bal.t.startsWith(left < 0 ? "เกินงบ" : "คงเหลือ"), `${bal.t} · ควรเป็น ${left}`);
+        if (b > 0) ok(`${code}: % ของ Tender`, near(po.pct, pct(O.committedOf(code)), 0.06) && near(stock.pct, pct(O.stockOf(code)), 0.06), [po.pct, stock.pct]);
+        else ok(`${code}: ไม่มีงบ → ไม่แสดง %`, isNaN(po.pct) && isNaN(stock.pct), po.t);
+        eq(`${code}: จำนวน PO`, await box.locator("[data-code-po]").count(), P.po.filter(p => p.items.some(it => it.code === code)).length, 0);
+        await page.keyboard.press("Escape"); await box.waitFor({ state: "detached" });
+      }
+      area = "Excel จัดซื้อ"; await sheets();
+      const row = await page.evaluate(() => { const ws = (window.__WS || []).find(w => String(w["0,0"]?.v || "").startsWith("สรุปจัดซื้อ")); return ws && [0, 2, 4, 6].map(c => ws[`${c},4`]?.v); });
+      ok("การ์ด: จำนวน PO / มูลค่ารวม / จ่ายแล้ว / คงค้าง", row && row[0] === P.po.length && near(row[1], O.committed) && near(row[2], O.paid) && near(row[3], O.committed - O.paid), row);
+    });
+
+    await visit("บัญชี", "accounting", async ({ page, text, card, sheets }) => {
+      eq1("งบประมาณ", await card("งบประมาณ (QS)"), O.budgetTotal); eq1("ผูกพันแล้ว", await card("ผูกพันแล้ว"), O.committed); eq1("วางบิลแล้ว", await card("วางบิลแล้ว"), O.invoiced); eq1("ชำระแล้ว", await card("ชำระแล้ว"), O.paid);
+      const due = async (k) => { const t = await text(`[data-due=${k}]`, null); return t == null ? 0 : numOf(t.split("\n").find(x => x.includes("฿"))); };
+      eq1("ครบกำหนดเดือนนี้ (รวมค้าง)", await due("this"), O.dueNow); eq1("เตรียมเดือนหน้า", await due("next"), O.dueNext);
+      ok("ไม่ขึ้น 'เลยกำหนด' กับของที่ยังไม่รับ", !/เลยกำหนด/.test(await text("[data-pay-panel]")) || O.lines.some(l => l.status === "late"));
+      eq("ชิปหมวดเกินงบ", numOf(await text("[data-attention=over-budget] b", "0")), O.overCodes.length, 0);
+      const tog = page.locator("[data-pay-panel] button", { hasText: /ดูว่าต้องจ่ายใคร/ });
+      if (await tog.count()) { await tog.click(); await page.waitForTimeout(200);
+        const secs = await page.locator("[data-pay-sec]").evaluateAll(e => Object.fromEntries(e.map(x => [x.dataset.paySec, parseFloat(x.dataset.secTotal)])));
+        eq("รายการต้องจ่ายตาม Supplier เดือนนี้ = การ์ด", secs.now ?? 0, O.dueNow, 0.02); eq("รายการต้องจ่ายตาม Supplier เดือนหน้า = การ์ด", secs.next ?? 0, O.dueNext, 0.02); await tog.click().catch(() => {}); }
+      await page.locator("[data-acc-show=all]").click().catch(() => {}); await page.waitForTimeout(200);
+      const rows = Object.fromEntries((await page.locator("[data-acc-table] tbody tr[data-acc-row]").evaluateAll(t => t.map(r => [r.dataset.accRow, [3, 4, 5].map(i => r.cells[i].innerText)]))));
+      for (const r of O.rows) { const v = (rows[r.code] || []).map(t => t.trim().startsWith("—") ? 0 : numOf(t)); ok(`แถว ${r.code}: งบ / PO / ส่วนต่าง`, v.length === 3 && near(v[0], r.budget) && near(v[1], r.committed) && near(v[2], r2(r.budget - r.committed)), { v, r }); }
+      const f = decimals(await text("[data-acc-table] tfoot")); ok("ท้ายตาราง งบ / PO / ส่วนต่าง", near(f[0], O.budgetTotal) && near(f[1], O.committed) && near(f[2], O.budgetTotal - O.committed), f);
+      await page.locator(".seg-tab", { hasText: "ตารางรวมเดือน" }).click(); await page.waitForTimeout(300);
+      const mf = (await page.locator("tfoot").last().locator("td").allInnerTexts()).map(t => { const m = t.replace(/ /g, " ").split("\n")[0].match(/\(?-?[\d,]+\.\d\d\)?/); return m ? toNum(m[0]) : 0; });
+      const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];
+      ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
+
+      area = "Excel บัญชี"; const sh = await sheets(), sheet = (title) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(`มีชีต ${title}`, !!s); return s || []; }, val = (v) => typeof v === "number" ? v : 0;
+      const nameOf = (c) => (P.extra.find(e => e.code === c) || {}).name, rowOf = (s, c) => s.find(x => x[0] === c || (nameOf(c) && x[1] === nameOf(c))), total = (s) => s.find(x => x[1] === "TOTAL") || [];
+      const S = sheet("สรุปงบประมาณ"), IM = sheet("ของเข้ารายเดือน"), MX = sheet("ตารางรวมเดือน"), PE = sheet("รายการ PO ทั้งหมด").filter(r => /^\d{4}-\d\d-\d\d$/.test(String(r[0]))), PL = sheet("แผนจ่ายเงิน");
+      for (const r of O.rows) {
+        const s = rowOf(S, r.code), left = r2(r.budget - O.stockOf(r.code) - r.committed), im = rowOf(IM, r.code), mx = rowOf(MX, r.code);
+        ok(`Summary ${r.code}`, s && near(s[3], r.budget) && near(s[4], r.committed) && near(s[5], r2(r.budget - r.committed)) && (r.budget > 0 ? near(s[6], r.committed / r.budget, 1e-6) : s[6] === "—") && s[7] === O.statusOf(r.budget, r.committed), s);
+        const pct = [...P.po, ...P.plans].flatMap(p => p.items).filter(it => it.code === r.code && !isNaN(parseFloat(it.pct))).map(it => parseFloat(it.pct));
+        ok(`ของเข้ารายเดือน ${r.code}: Tender / % Take off (พิมพ์เอง) / Issue PO / Balance Cost`, im && near(im[2], r.budget) && (pct.length ? near(im[4], pct.reduce((a, v) => a + v, 0) / 100, 1e-9) : im[4] === "-") && near(im[6], r.committed) && near(im[im.length - 1], left), im && [im[2], im[4], im[6], im[im.length - 1]]);
+        ok(`ตารางรวมเดือน ${r.code}: Tender − Stock − Issue PO = Balance PO`, mx && near(val(mx[2]), r.budget) && near(val(mx[3]), O.stockOf(r.code)) && near(val(mx[4]), r.committed) && near(val(mx[5]), left), mx && mx.slice(0, 6));
+      }
+      eq("Summary TOTAL งบ", total(S)[3], O.budgetTotal); eq("Summary TOTAL PO", total(S)[4], O.committed); eq("ของเข้ารายเดือน TOTAL งบ", total(IM)[2], O.budgetTotal); eq("ของเข้ารายเดือน TOTAL PO", total(IM)[6], O.committed);
+      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(t[2], O.budgetTotal) && near(t[3], O.stockTotal) && near(t[4], O.committed) && near(t[5], balPO), t.slice(0, 6));
+      eq("PO Entries: จำนวนแถว", PE.length, O.itemCount, 0); eq("PO Entries: ยอดรวม", PE.reduce((a, r) => a + r[6], 0), O.committed);
+      const ia = (PL[3] || []).indexOf("ยอดต้องจ่าย (THB)"), is = (PL[3] || []).indexOf("สถานะจ่าย"), body = PL.slice(4).filter(r => typeof r[ia] === "number" && r[7] !== "TOTAL"), add = (a) => r2(a.reduce((x, r) => x + r[ia], 0));
+      eq("แผนจ่าย: รวม = มูลค่า PO", add(body), O.committed); eq("แผนจ่าย: จ่ายแล้ว = การ์ดชำระแล้ว", add(body.filter(r => r[is] === "จ่ายแล้ว")), O.paid); eq("แผนจ่าย: จำนวนงวด", body.length, O.lines.length, 0);
+      eq("แผนจ่าย: จำนวนเกินกำหนดจ่าย", body.filter(r => r[is] === "เกินกำหนดจ่าย").length, O.lines.filter(l => l.status === "late").length, 0);
+    });
+
+    await visit("หน้าโครงการ", "accounting", async ({ text }) => {
+      const c = clean(await text("[data-project-card=p1]")), badge = (label, n) => ok(`${label} ${n}`, n ? new RegExp(`(^|\\D)${n}\\s*${label}`).test(c) : !c.includes(label), c);
+      ok("งบรวม", c.includes("฿" + kfmt(O.budgetTotal)), c); ok("ต้องจ่ายเดือนนี้", O.dueNow < 500 || c.includes("฿" + kfmt(O.dueNow)), c); badge("ของเข้าล่าช้า", O.lateCount); badge("หมวดเกินงบ", O.overCodes.length);
+    }, false);
+    const mine = results.slice(start); if (mine.some(r => !r.ok)) console.log(`  ${P.name}: ${mine.filter(r => r.ok).length}/${mine.length}`);
+  }
+  await browser.close();
+  const bad = results.filter(r => !r.ok), groups = {}; bad.forEach(r => { const k = `${r.area} · ${r.check.replace(/\d{6}|EX-\w+|PO-[\d-]+/g, "…")}`; (groups[k] = groups[k] || []).push(r); });
+  Object.entries(groups).forEach(([k, v]) => console.log(`  ✗ ${k}  ×${v.length}\n      ${v[0].project} | ${v[0].check} | ${v[0].detail}`));
+  console.log(`${results.length - bad.length} passed, ${bad.length} failed`); process.exit(bad.length ? 1 : 0);
+})().catch(e => { console.log("ERROR", e.stack); process.exit(2); });
