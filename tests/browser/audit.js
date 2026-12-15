@@ -49,7 +49,9 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
 
 (async () => {
   const url = await buildApp(), browser = await launch(), results = [];
-  const projects = [...(REAL ? [REAL] : []), ...[...Array(N)].map((_, i) => gen(SEED0 + i))];
+  // เคสตายตัว (tests/fixtures/*.json ข้อมูลสมมติ) รันทุกครั้ง ไม่ต้องรอให้การสุ่มเจอ
+  const FIX = path.join(__dirname, "..", "fixtures"), fixed = fs.existsSync(FIX) ? fs.readdirSync(FIX).filter(f => f.endsWith(".json")).sort().map(f => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"))) : [];
+  const projects = [...fixed, ...(REAL ? [REAL] : []), ...[...Array(N)].map((_, i) => gen(SEED0 + i))];
   for (const P of projects) {
     const O = createOracle({ accounts: ACCOUNTS, ...P }), start = results.length;
     let area = ""; const ok = (check, cond, detail = "") => results.push({ project: P.name, area, check, ok: !!cond, detail: cond ? "" : String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300) });
@@ -144,8 +146,9 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
         ok(`ของเข้ารายเดือน ${r.code}: Tender / % Take off (พิมพ์เอง) / Issue PO / Balance Cost`, im && near(im[2], r.budget) && (pct.length ? near(im[4], pct.reduce((a, v) => a + v, 0) / 100, 1e-9) : im[4] === "-") && near(im[6], r.committed) && near(im[im.length - 1], left), im && [im[2], im[4], im[6], im[im.length - 1]]);
         ok(`ตารางรวมเดือน ${r.code}: Tender − Stock − Issue PO = Balance PO`, mx && near(val(mx[2]), r.budget) && near(val(mx[3]), O.stockOf(r.code)) && near(val(mx[4]), r.committed) && near(val(mx[5]), left), mx && mx.slice(0, 6));
       }
+      const G = sheet("สรุปตามกลุ่ม"), gt = G.find(x => x[0] === "TOTAL") || []; eq("สรุปตามกลุ่ม TOTAL งบ", gt[1], O.budgetTotal); eq("สรุปตามกลุ่ม TOTAL PO", gt[2], O.committed);
       eq("Summary TOTAL งบ", total(S)[3], O.budgetTotal); eq("Summary TOTAL PO", total(S)[4], O.committed); eq("ของเข้ารายเดือน TOTAL งบ", total(IM)[2], O.budgetTotal); eq("ของเข้ารายเดือน TOTAL PO", total(IM)[6], O.committed);
-      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(t[2], O.budgetTotal) && near(t[3], O.stockTotal) && near(t[4], O.committed) && near(t[5], balPO), t.slice(0, 6));
+      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));   // "-" = 0 เหมือนระดับแถว
       eq("PO Entries: จำนวนแถว", PE.length, O.itemCount, 0); eq("PO Entries: ยอดรวม", PE.reduce((a, r) => a + r[6], 0), O.committed);
       const ia = (PL[3] || []).indexOf("ยอดต้องจ่าย (THB)"), is = (PL[3] || []).indexOf("สถานะจ่าย"), body = PL.slice(4).filter(r => typeof r[ia] === "number" && r[7] !== "TOTAL"), add = (a) => r2(a.reduce((x, r) => x + r[ia], 0));
       eq("แผนจ่าย: รวม = มูลค่า PO", add(body), O.committed); eq("แผนจ่าย: จ่ายแล้ว = การ์ดชำระแล้ว", add(body.filter(r => r[is] === "จ่ายแล้ว")), O.paid); eq("แผนจ่าย: จำนวนงวด", body.length, O.lines.length, 0);
