@@ -1,6 +1,6 @@
 // Tender Cost — สร้างไฟล์ Excel ทุกแผนก (ออกแบบเป็นภาษาไทยเสมอ)
 import * as XLSX from "xlsx-js-style";
-import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
 
 // ─── Styling helper ─────────────────────────────────────────────────────────
 // Lays down a colored title bar (merged across every column), optional gray
@@ -9,6 +9,14 @@ import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE
 // bold total row — everything an aoa_to_sheet grid needs to read like a
 // real report instead of a raw data dump.
 const BORDER_THIN = (rgb) => ({ style:"thin", color:{rgb} });
+// รูปแบบเงินชุดเดียวทั้งไฟล์: ทศนิยม 2 ตำแหน่ง · ติดลบใส่วงเล็บแบบหน้าบัญชี · ศูนย์แสดง "-"
+// ค่าในช่องเป็นตัวเลขเสมอ (รวม 0) ผู้ใช้เขียนสูตรต่อได้ — ห้ามพิมพ์ "-" เป็นตัวอักษรในช่องเงิน
+const THB_FMT = '"฿"#,##0.00;("฿"#,##0.00);"-"';
+const USD_FMT = '"$"#,##0.00;("$"#,##0.00);"-"';
+// ปัดสตางค์ + กัน -0 ก่อนลงช่องเงิน · ค่าที่ไม่ใช่ตัวเลข (ว่าง/NaN) ปล่อยตามเดิมให้ชุดตรวจจับได้
+const moneyVal = (v) => typeof v === "number" && isFinite(v) ? roundCents(v) : v;
+// ความยาวข้อความที่ Excel จะแสดงในช่องเงิน (ใช้คำนวณความกว้างคอลัมน์ ไม่ให้ขึ้น ###)
+const moneyText = (v, usd) => { const a = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits:2, maximumFractionDigits:2 }); return v === 0 ? "-" : v < 0 ? `(${usd?"$":"฿"}${a})` : `${usd?"$":"฿"}${a}`; };
 // สีพิลล์ตามสถานะ (เขียว=เสร็จ/จ่ายแล้ว, เหลือง=กำลังทำ/รอ, แดง=ค้าง/เกินกำหนด)
 // ใช้คีย์เวิร์ดจับ ครอบคลุมทั้งไทย/อังกฤษ สถานะอื่นเป็นพิลล์เทากลาง ๆ
 const STATUS_PILL = [
@@ -115,7 +123,7 @@ function styleSheet(ws, { numCols, titleRow=0, subRows=[], headerRow, dataStart,
         // เส้นตารางบาง ๆ ทุกด้าน · ขึ้นกลุ่มใหม่ใช้เส้นบนเข้มขึ้นเป็นตัวแบ่ง
         border:{ ...gridAll, ...(isGroupStart?{ top:BORDER_THIN(GLINE) }:{}) } };
       if (zebra)   s.fill   = { fgColor:{rgb:BAND} };
-      if (isMoney) s.numFmt = usdCols.includes(c) ? '"$"#,##0.00' : '"฿"#,##0';   // แยกสัญลักษณ์ $ / ฿
+      if (isMoney) { s.numFmt = usdCols.includes(c) ? USD_FMT : THB_FMT; ws[ref].v = moneyVal(ws[ref].v); }   // แยกสัญลักษณ์ $ / ฿
       if (isPct)   s.numFmt = "0.0%";
       if (statusCols.includes(c)) {
         const pill = statusPill(ws[ref].v);
@@ -136,11 +144,12 @@ function styleSheet(ws, { numCols, titleRow=0, subRows=[], headerRow, dataStart,
       if (!ws[ref]) ws[ref] = { t:"s", v:"" };
       const isMoney = moneyCols.includes(c), isPct = pctCols.includes(c), isCenter = centerCols.includes(c);
       const isText = !isMoney && !isPct && !isCenter;
+      if (isMoney) ws[ref].v = moneyVal(ws[ref].v);
       ws[ref].s = { font:{bold:true,sz:10.5,color:{rgb:theme.dark},name:"Tahoma"}, fill:{fgColor:{rgb:TFILL}},
         alignment:{vertical:"center",horizontal:isMoney||isPct?"right":isCenter?"center":"left",indent:isText?1:0},
         // เส้นตารางบางทุกด้าน + เส้นเหนือแถวรวมเข้มขึ้นนิด
         border:{ ...gridAll, top:BORDER_THIN(TRULE) },
-        numFmt: isMoney ? (usdCols.includes(c) ? '"$"#,##0.00' : '"฿"#,##0') : isPct?"0.0%":undefined };
+        numFmt: isMoney ? (usdCols.includes(c) ? USD_FMT : THB_FMT) : isPct?"0.0%":undefined };
     }
     ws["!rows"][totalRow] = { hpx:26 };
   }
@@ -152,8 +161,11 @@ function styleSheet(ws, { numCols, titleRow=0, subRows=[], headerRow, dataStart,
     const cell = ws[XLSX.utils.encode_cell({r,c})];
     if (!cell) return;
     let v = cell.v;
-    let s = (typeof v === "number") ? Math.round(v).toLocaleString("en-US") : String(v == null ? "" : v);
-    if (s.length > (cols[c]||0)) cols[c] = s.length;
+    const money = moneyCols.includes(c) && typeof v === "number";
+    // ช่องเงินวัดจากข้อความที่ Excel แสดงจริง (฿ + ทศนิยม + วงเล็บ) +2 เผื่อตัวหนาแถว TOTAL
+    let s = money ? moneyText(v, usdCols.includes(c)) : (typeof v === "number") ? Math.round(v).toLocaleString("en-US") : String(v == null ? "" : v);
+    const w = s.length + (money ? 2 : 0);
+    if (w > (cols[c]||0)) cols[c] = w;
   };
   for (let c=0; c<numCols; c++) {
     cols[c] = 0;
@@ -168,7 +180,7 @@ function styleSheet(ws, { numCols, titleRow=0, subRows=[], headerRow, dataStart,
 // exportRate: อัตราแลกเปลี่ยนของโปรเจกต์ (0 = ปิด USD → export เป็นบาทล้วนตามเดิม)
 function exportRate(project){ return (project?.showUsd !== false) ? (parseFloat(project?.usdRate)||0) : 0; }
 // toUsd: แปลงยอดบาท→USD (คืน "" ถ้าไม่ได้เปิด USD หรือค่าไม่ใช่ตัวเลข)
-function toUsd(thb, rate){ return (rate>0 && typeof thb==="number" && isFinite(thb)) ? Math.round((thb/rate)*100)/100 : ""; }
+function toUsd(thb, rate){ return (rate>0 && typeof thb==="number" && isFinite(thb)) ? roundCents(thb/rate) : ""; }   // ปัดด้วย roundCents ตัวเดียวกับทั้งระบบ
 
 // ── ลิงก์ข้ามชีต (hyperlink ภายในไฟล์) — คลิกแล้วกระโดดไปชีตปลายทาง ช่วยไล่ว่าข้อมูลมาจากไหน ──
 // ทำให้เซลล์ที่ ref เป็นลิงก์ไปยัง 'sheetName'  (สีน้ำเงินขีดเส้นใต้)
@@ -243,7 +255,7 @@ function addDashboardSheet(wb, sheetName, { title, subtitle, theme, cards = [], 
     ws["!merges"].push({ s:{r:cardValRow,c:c0}, e:{r:cardValRow,c:c1} });
     setS(cardLabelRow, c0, { font:{bold:true,sz:9.5,color:{rgb:fg},name:"Tahoma"}, fill:{fgColor:{rgb:bg}}, alignment:{horizontal:"center",vertical:"center"} }, cd.label);
     setS(cardLabelRow, c1, { fill:{fgColor:{rgb:bg}} });
-    setS(cardValRow, c0, { font:{bold:true,sz:15,color:{rgb:fg},name:"Tahoma"}, fill:{fgColor:{rgb:bg}}, alignment:{horizontal:"center",vertical:"center"}, numFmt: cd.money?"#,##0":undefined }, cd.value, cd.f);
+    setS(cardValRow, c0, { font:{bold:true,sz:15,color:{rgb:fg},name:"Tahoma"}, fill:{fgColor:{rgb:bg}}, alignment:{horizontal:"center",vertical:"center"}, numFmt: cd.money?THB_FMT:undefined }, cd.money ? moneyVal(cd.value) : cd.value, cd.f);
     setS(cardValRow, c1, { fill:{fgColor:{rgb:bg}} });
   });
   // กราฟแท่งรายเดือน
@@ -272,9 +284,9 @@ function addDashboardSheet(wb, sheetName, { title, subtitle, theme, cards = [], 
       const r = gStart + i, fillZ = i%2===1 ? { fill:{fgColor:{rgb:zeb}} } : {};
       const bd = { border:{bottom:BORDER_THIN("EEF0F2")} };
       setS(r, 0, { ...fillZ, ...bd, font:{bold:true,sz:9.5,color:{rgb:theme.dark},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"left",indent:1} }, g.label);
-      setS(r, 1, { ...fillZ, ...bd, font:{sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:"#,##0" }, g.base||0);
-      setS(r, 2, { ...fillZ, ...bd, font:{sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:"#,##0" }, g.add||0);
-      setS(r, 3, { ...fillZ, ...bd, font:{bold:true,sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:"#,##0" }, g.total||0);
+      setS(r, 1, { ...fillZ, ...bd, font:{sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:THB_FMT }, moneyVal(g.base||0));
+      setS(r, 2, { ...fillZ, ...bd, font:{sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:THB_FMT }, moneyVal(g.add||0));
+      setS(r, 3, { ...fillZ, ...bd, font:{bold:true,sz:9.5,color:{rgb:"1F2937"},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"right"}, numFmt:THB_FMT }, moneyVal(g.total||0));
       setS(r, 4, { ...fillZ, ...bd, font:{sz:9.5,color:{rgb:theme.dark},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"center"}, numFmt:"0.0%" }, g.pct||0);
       setS(r, 5, { ...fillZ, ...bd, font:{sz:10,color:{rgb:theme.main},name:"Tahoma"}, alignment:{vertical:"center",horizontal:"left"} }, "█".repeat(Math.max(0, Math.round(((g.total||0)/gmax)*22))));
       for (let c=6;c<C;c++) setS(r, c, { ...fillZ, ...bd });
@@ -284,15 +296,23 @@ function addDashboardSheet(wb, sheetName, { title, subtitle, theme, cards = [], 
     const rT = gTotalRow, tb = { fill:{fgColor:{rgb:lighten(theme.main,0.88)}}, border:{top:BORDER_THIN(lighten(theme.main,0.40))} };
     const tf = (h) => ({ ...tb, font:{bold:true,sz:9.5,color:{rgb:theme.dark},name:"Tahoma"}, alignment:{vertical:"center",horizontal:h,indent:h==="left"?1:0} });
     setS(rT,0,tf("left"),"รวมทั้งหมด");
-    setS(rT,1,{...tf("right"),numFmt:"#,##0"}, groups.reduce((s,g)=>s+(g.base||0),0));
-    setS(rT,2,{...tf("right"),numFmt:"#,##0"}, groups.reduce((s,g)=>s+(g.add||0),0));
-    setS(rT,3,{...tf("right"),numFmt:"#,##0"}, groups.reduce((s,g)=>s+(g.total||0),0));
+    setS(rT,1,{...tf("right"),numFmt:THB_FMT}, moneyVal(groups.reduce((s,g)=>s+(g.base||0),0)));
+    setS(rT,2,{...tf("right"),numFmt:THB_FMT}, moneyVal(groups.reduce((s,g)=>s+(g.add||0),0)));
+    setS(rT,3,{...tf("right"),numFmt:THB_FMT}, moneyVal(groups.reduce((s,g)=>s+(g.total||0),0)));
     setS(rT,4,{...tf("center"),numFmt:"0.0%"}, 1);
     for (let c=5;c<C;c++) setS(rT,c,{...tb});
     ws["!rows"][rT] = {hpx:20};
   }
+  // ความกว้างคอลัมน์ให้พอกับเงินที่มีทศนิยม/วงเล็บ (ไม่ขึ้น ###) — เรียกซ้ำได้หลังผู้เรียกตั้ง !cols ใหม่
+  const fit = () => {
+    const cw = ws["!cols"], need = (c, chars) => { cw[c] = { wch: Math.max(cw[c]?.wch || 0, chars) }; };
+    // การ์ด: ตัวเลข sz15 ตัวหนา กว้างราว 1.6 เท่าของตัวอักษรปกติ · การ์ดกิน 2 คอลัมน์ ขยายคอลัมน์ที่ 2 ถ้าไม่พอ
+    cards.slice(0,4).forEach((cd, i) => { if (!cd.money || typeof cd.value !== "number") return; const c0 = i*2, want = Math.ceil(moneyText(roundCents(cd.value)).length * 1.6) + 2, have = (cw[c0]?.wch || 0) + (cw[c0+1]?.wch || 0); if (have < want) need(c0+1, (cw[c0+1]?.wch || 0) + want - have); });
+    if (hasG) [1, 2, 3].forEach(c => { const key = ["", "base", "add", "total"][c], vals = [...groups.map(g => g[key] || 0), groups.reduce((s,g)=>s+(g[key]||0),0)]; need(c, Math.max(...vals.map(v => moneyText(roundCents(v)).length)) + 3); });
+  };
+  fit();
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  return { ws, nextRow: nRows };   // คืน worksheet + แถวว่างถัดไป เผื่ออยากต่อตารางใต้ dashboard
+  return { ws, nextRow: nRows, fit };   // คืน worksheet + แถวว่างถัดไป เผื่ออยากต่อตารางใต้ dashboard
 }
 
 // ─── QS: budget / tender-cost export ───────────────────────────────────────
@@ -632,7 +652,7 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
   const sumOf = (fn) => mCodes.reduce((s,c)=>s+fn(c),0);
   const totalArr = ["","TOTAL", sumOf(budgetOf), sumOf(takeoffOf), "-", sumOf(stockOf), sumOf(committedOf), sumOf(c=>budgetOf(c)-stockOf(c)-committedOf(c)-plannedOf(c))];
   // แถว TOTAL: รวมยอดทั้งเดือนเป็นตัวเลขเดียว (ไม่แยกจ่าย/รอเข้า/แผน)
-  mMonths.forEach(mk => { const colT = sumOf(c=>cellTot(cellOf(c,mk))); totalArr.push(colT>0 ? fmt(colT) : "-"); });
+  mMonths.forEach(mk => totalArr.push(sumOf(c=>cellTot(cellOf(c,mk)))));   // ตัวเลข (เดิมเป็นข้อความ "12,345.00" / "-")
   totalArr.push(mCodes.reduce((s,c)=> s + mMonths.reduce((ss,mk)=>ss+cellTot(cellOf(c,mk)),0), 0), sumOf(c=>budgetOf(c)-stockOf(c)-committedOf(c))); // Balance Cost = Tender − Stock − Issue PO
   rows.push(totalArr);
   const totalRow = rows.length - 1;
@@ -661,8 +681,10 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
     { const ref=XLSX.utils.encode_cell({r,c:4}); if (ws[ref] && typeof ws[ref].v==="number" && ws[ref].v>1.0005) ws[ref].s = { ...(ws[ref].s||{}), font:{ ...(ws[ref].s?.font||{}), color:{rgb:"DC2626"}, bold:true } }; }   // Take off เกิน Tender
     [7, balPOcol].forEach(cc => { const ref=XLSX.utils.encode_cell({r,c:cc}); if (ws[ref] && typeof ws[ref].v==="number" && ws[ref].v<0) ws[ref].s = { ...(ws[ref].s||{}), font:{ ...(ws[ref].s?.font||{}), color:{rgb:"DC2626"}, bold:true } }; });
   }
-  // แถว TOTAL: ช่องเดือนเป็นยอดรวมเดียว — ตัวหนา ชิดขวา
-  mMonths.forEach((mk,mi)=>{ const ref=XLSX.utils.encode_cell({r:totalRow,c:monthColStart+mi}); if(ws[ref]) ws[ref].s={ ...(ws[ref].s||{}), font:{ ...((ws[ref].s||{}).font||{}), bold:true }, alignment:{ ...((ws[ref].s||{}).alignment||{}), horizontal:"right", vertical:"center" } }; });
+  // ช่องเดือน: ความกว้างต้องพอกับยอด TOTAL แบบ ฿ + ทศนิยม (styleSheet วัดเป็นข้อความ ไม่ใช่เงิน)
+  mMonths.forEach((mk,mi)=>{ const c=monthColStart+mi, v=ws[XLSX.utils.encode_cell({r:totalRow,c})]?.v; if (typeof v==="number") ws["!cols"][c] = { wch: Math.max(ws["!cols"][c]?.wch||0, moneyText(roundCents(v)).length+3) }; });
+  // แถว TOTAL: ช่องเดือนเป็นยอดรวมเดียว (ตัวเลข รูปแบบเงิน) — ตัวหนา ชิดขวา · ช่องเดือนของแถวข้อมูลยังเป็นข้อความหลายบรรทัด
+  mMonths.forEach((mk,mi)=>{ const ref=XLSX.utils.encode_cell({r:totalRow,c:monthColStart+mi}); if(ws[ref]) { ws[ref].v = moneyVal(ws[ref].v); ws[ref].s={ ...(ws[ref].s||{}), numFmt:THB_FMT, font:{ ...((ws[ref].s||{}).font||{}), bold:true }, alignment:{ ...((ws[ref].s||{}).alignment||{}), horizontal:"right", vertical:"center" } }; } });
   xBackLink(ws, 2, numCols-1, backSheet);
   XLSX.utils.book_append_sheet(wb, ws, "ของเข้ารายเดือน");
 }
@@ -710,18 +732,18 @@ function addAccountingMatrixSheet(wb, { project, poEntries, incomingPlan=[], ten
   ];
   const dataStart = rows.length;
   const mgStart = 6, mgTotCol = 6+mgM.length, payStart = mgTotCol+1, payTotCol = payStart+payM.length, numCols = payTotCol+1;
-  const blank = (v) => v ? v : "-";
+  // ช่องเงินเป็นตัวเลขเสมอ ศูนย์แสดง "-" ผ่านรูปแบบ THB_FMT (เดิมพิมพ์ "-" เป็นตัวอักษร → สูตรที่ผู้ใช้เขียนต่อขึ้น #VALUE!)
   rowsData.forEach(r => {
-    rows.push([xCode(r.a.code), r.a.name, blank(r.budget), blank(r.stock), blank(r.committed), blank(r.balPO),
-      ...r.mgRow.map(c=>blank(c.eff)), blank(r.mgTot),
-      ...r.pyRow.map(v=>blank(v)), blank(r.pyTot)]);
+    rows.push([xCode(r.a.code), r.a.name, r.budget, r.stock, r.committed, r.balPO,
+      ...r.mgRow.map(c=>c.eff), r.mgTot,
+      ...r.pyRow, r.pyTot]);
   });
   const dataEnd = rows.length - 1;
   const sumOf = (fn) => rowsData.reduce((s,r)=>s+fn(r),0);
   const totalArr = ["","TOTAL", sumOf(r=>r.budget), sumOf(r=>r.stock), sumOf(r=>r.committed), sumOf(r=>r.balPO)];
   mgM.forEach((_,i)=>totalArr.push(sumOf(r=>r.mgRow[i]?.eff||0))); totalArr.push(sumOf(r=>r.mgTot));
   payM.forEach((_,i)=>totalArr.push(sumOf(r=>r.pyRow[i]||0)));    totalArr.push(sumOf(r=>r.pyTot));
-  rows.push(totalArr.map((v,i)=> i<2 ? v : blank(v)));
+  rows.push(totalArr);
   const totalRow = rows.length - 1;
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws["!cols"] = [{wch:12},{wch:32},{wch:16},{wch:14},{wch:16},{wch:16},
@@ -793,7 +815,10 @@ function exportProcurementExcel(project, poEntries, incomingPlan=[], tenderCosts
     dataStart: poStart+dataStart1, dataEnd: poStart+dataEnd1, totalRow: poStart+totalRow1,
     moneyCols:U?[5,6]:[5], usdCols:U?[6]:[], centerCols:U?[7,10]:[6,9], statusCols:U?[7,10]:[6,9], theme, rowGroups:rowGroups1 });
   delete dash.ws["!freeze"];   // มี dashboard อยู่ด้านบน จึงไม่ freeze
-  dash.ws["!cols"] = [{wch:12},{wch:10},{wch:34},{wch:22},{wch:16},{wch:16},...(U?[{wch:16}]:[]),{wch:12},{wch:30},{wch:16},{wch:16},{wch:28}];
+  { const auto = dash.ws["!cols"];   // ความกว้างที่ styleSheet วัดจากตาราง PO — คอลัมน์เงินใช้ค่าที่มากกว่า (ยอดหลักร้อยล้าน + วงเล็บ)
+    dash.ws["!cols"] = [{wch:12},{wch:10},{wch:34},{wch:22},{wch:16},{wch:16},...(U?[{wch:16}]:[]),{wch:12},{wch:30},{wch:16},{wch:16},{wch:28}];
+    (U?[5,6]:[5]).forEach(c => { dash.ws["!cols"][c] = { wch: Math.max(dash.ws["!cols"][c].wch, auto[c]?.wch || 0) }; });
+    dash.fit(); }
   // ขยายความสูงแถวตามจำนวนงวดในคอลัมน์ "ของเข้า" (multiline) + จัดชิดบน
   { const dc = U?8:7; for (let r=dataStart1; r<=dataEnd1; r++){ const R=poStart+r; const ref=XLSX.utils.encode_cell({r:R,c:dc}); const v=dash.ws[ref]?.v; if(typeof v==="string"){ const n=v.split("\n").length; if(dash.ws[ref].s) dash.ws[ref].s.alignment={...(dash.ws[ref].s.alignment||{}),vertical:"top",wrapText:true}; if(n>1) dash.ws["!rows"][R]={hpx:Math.max(19,n*14)}; } } }
 

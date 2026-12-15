@@ -1,0 +1,16 @@
+{
+  "name": "Fixed: rounding residue",
+  "usdRate": "36.5",
+  "tenders": { "$saved": true, "511010": 0, "511015": 0 },
+  "additions": {
+    "2026-09": { "$saved": true, "511010": 0.1, "511015": 1000.3 },
+    "2026-10": { "$saved": true, "511010": 0.2 },
+    "2026-11": { "$saved": true, "511010": -0.3 }
+  },
+  "extra": [], "hidden": [], "plans": [],
+  "po": [
+    { "id": "RR1", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-RR1" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "i1", "code": "511015", "amount": "900.20", "store": "100.10",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "900.20", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}

@@ -64,17 +64,40 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       await page.goto(url); if (enter) await page.getByText(P.name, { exact: true }).first().click(); await page.waitForTimeout(400);
       const text = (sel, dflt = "") => page.locator(sel).first().innerText({ timeout: 1500 }).catch(() => dflt);
       const card = async (label) => numOf(await page.locator(".stat-card", { hasText: label }).first().locator(".stat-val").innerText({ timeout: 1500 }).catch(() => ""));
-      const sheets = async () => { await page.evaluate(() => { window.__SHEETS.length = 0; window.__WS = []; }); await page.locator("button", { hasText: /Export/ }).first().click(); await page.waitForTimeout(600); return page.evaluate(() => window.__SHEETS); };
+      const sheets = async () => { await page.evaluate(() => { window.__SHEETS.length = 0; window.__WS = []; }); await page.locator("button", { hasText: /Export/ }).first().click(); await page.waitForTimeout(600); await moneyCells(page); return page.evaluate(() => window.__SHEETS); };
+      // ทุกช่องที่จัดรูปแบบเป็นเงิน (ทุกชีต) ต้องเป็นตัวเลขจริง ปัดสตางค์แล้ว ไม่เป็น -0 และใช้รูปแบบชุดเดียวที่ผู้ใช้เลือก
+      // (ศูนย์แสดง "-" ด้วยรูปแบบ ไม่ใช่พิมพ์ "-") · หัวคอลัมน์เงินต้องไม่ใช่จำนวน/ชิ้น/% — กันคอลัมน์นับจำนวนหลุดไปโดนรูปแบบเงิน
+      const moneyCells = async (pg) => { const r = await pg.evaluate(() => {
+        const THB = '"฿"#,##0.00;("฿"#,##0.00);"-"', USD = '"$"#,##0.00;("$"#,##0.00);"-"', ALLOWED = [THB, USD, "#,##0", "0.0%"], bad = []; let n = 0;
+        (window.__WS || []).forEach(ws => {
+          const title = String(ws["0,0"]?.v || "").slice(0, 20), at = (c, r) => ws[`${c},${r}`];
+          for (const [k, cell] of Object.entries(ws)) {
+            const m = k.match(/^(\d+),(\d+)$/), f = cell?.s?.numFmt; if (!m || !f) continue;
+            const c = +m[1], r = +m[2], v = cell.v, where = `${title} [แถว ${r + 1} คอลัมน์ ${c + 1}]`;
+            if (!ALLOWED.includes(f) || (f === "#,##0" && !(cell.s?.alignment?.horizontal === "center" && cell.s?.font?.sz < 9))) { bad.push(`${where}: รูปแบบ ${f}`); continue; }   // #,##0 ได้เฉพาะแถวตัวเลขบนกราฟ (จัดกลาง ตัวเล็ก 8.5) · การ์ด/ตารางเงินต้องเป็น ฿ ทศนิยม 2
+            if (f === "0.0%") continue;
+            n++;
+            if (typeof v !== "number" || !isFinite(v)) { bad.push(`${where}: ${JSON.stringify(v === undefined ? "undefined" : v)} ไม่ใช่ตัวเลข`); continue; }
+            if (Object.is(v, -0)) bad.push(`${where}: -0`);
+            if ((f === THB || f === USD) && Math.round(v * 100) / 100 !== v) bad.push(`${where}: ${v} ไม่ได้ปัดสตางค์`);   // ตรงเป๊ะ: เศษ -0.00000000000011 ต้องเป็น 0 ไม่งั้น Excel แสดง (฿0.00)
+            if (f === THB || f === USD) { let h = ""; for (let rr = r - 1; rr >= 0 && !h; rr--) { const x = at(c, rr)?.v; if (typeof x === "string" && x.trim() && x !== "-") h = x; }
+              if (/จำนวน|qty|count|ชิ้น|หน่วย|^\s*%|สัดส่วน/i.test(h)) bad.push(`${where}: หัวคอลัมน์ "${h}" ไม่ใช่เงิน`); }
+          }
+        });
+        return { n, bad };
+      }); ok("Excel: ช่องเงินทุกช่องเป็นตัวเลขปัดสตางค์ ไม่เป็น -0 รูปแบบ ฿/$ ชุดเดียว", r.n > 0 && !r.bad.length, r.n ? r.bad.slice(0, 6).join(" · ") : "ไม่พบช่องเงินเลย"); };
       try { await fn({ page, text, card, sheets }); } catch (e) { ok("เดินหน้าจอจนจบ", false, e.message); }
       area = name; ok("ไม่มี error ในหน้า", !errors.length, errors.join(" | ")); await page.close();
     };
     const poCodes = [...new Set(P.po.flatMap(p => p.items.map(it => it.code)))];
 
-    await visit("QS", "qs", async ({ page, text, card }) => {
+    await visit("QS", "qs", async ({ page, text, card, sheets }) => {
+      await sheets();   // Excel QS (สรุป / งบประมาณ / รายเดือน) — ตรวจช่องเงินทุกช่อง
       eq1("ราคาเดิมรวม", await card("ราคาเดิมรวม"), O.qs.base); eq1("เผื่อเศษ 3%", await card("เผื่อเศษ/สูญเสีย"), O.qs.waste); eq1("งานเพิ่มรวม", await card("งานเพิ่ม"), O.qs.add);
       eq1("รวมทั้งหมด = ราคาเดิม + 3% + งานเพิ่ม", await card("รวมทั้งหมด"), O.qs.base + O.qs.waste + O.qs.add);
       const ms = O.months.slice().sort(); if (!ms.length) return;
       await page.getByText("รายการเพิ่มรายเดือน").click(); await page.waitForTimeout(350);
+      await sheets();   // ปุ่มแรกในแท็บนี้ = "Export เดือนนี้"
       const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), last = ms[ms.length - 1], bf = O.qs.base + O.qs.waste + ms.slice(0, -1).reduce((a, m) => a + sumM(m), 0);
       eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
       const ft = decimals(await text(".mscroll tfoot")); eq("รายเดือน แถวรวม: ยอดก่อนหน้า", ft[0], bf, 0.02); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
@@ -87,7 +110,7 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       eq("ท้ายตาราง PO = ผูกพัน", numOf(await page.locator("[data-po-table] tfoot td").nth(1).innerText()), O.committed);
       for (const code of poCodes) {
         eq(`ยอดกลุ่ม ${code}`, numOf(await page.locator(`tbody[data-po-group='${code}'] tr.po-grp td`).nth(1).innerText().catch(() => "")), O.committedOf(code));
-        const b = O.budgetOf(code), left = b - O.stockOf(code) - O.committedOf(code); if (!(b > 0)) continue;
+        const b = O.budgetOf(code), left = r2(b - O.stockOf(code) - O.committedOf(code)); if (!(b > 0)) continue;   // ปัดสตางค์ก่อนเลือกคำ: เศษ −0.00000000000011 คือพอดีงบ ไม่ใช่ "เกินงบ"
         const g = clean(await text(`tbody[data-po-group='${code}'] tr.po-grp`)), word = left < 0 ? "เกินงบ ฿" : "ต้องสั่งเพิ่ม ฿", f = (v) => Math.round(v).toLocaleString("en-US");
         ok(`หัวกลุ่ม ${code}: งบ + ${left < 0 ? "เกินงบ" : "ต้องสั่งเพิ่ม"}`, g.includes("งบ ฿" + f(b)) && [-1, 0, 1].some(e => g.includes(word + f(Math.abs(left) + e))), `${g} · ควรเป็น ${left}`);
       }
@@ -136,7 +159,7 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];
       ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
 
-      area = "Excel บัญชี"; const sh = await sheets(), sheet = (title) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(`มีชีต ${title}`, !!s); return s || []; }, val = (v) => typeof v === "number" ? v : 0;
+      area = "Excel บัญชี"; const sh = await sheets(), sheet = (title) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(`มีชีต ${title}`, !!s); return s || []; }, val = (v) => typeof v === "number" && isFinite(v) ? v : NaN;   // ช่องเงินต้องเป็นตัวเลข: "-" / "" / null / undefined / NaN → NaN → near() ไม่ผ่าน
       const nameOf = (c) => (P.extra.find(e => e.code === c) || {}).name, rowOf = (s, c) => s.find(x => x[0] === c || (nameOf(c) && x[1] === nameOf(c))), total = (s) => s.find(x => x[1] === "TOTAL") || [];
       const S = sheet("สรุปงบประมาณ"), IM = sheet("ของเข้ารายเดือน"), MX = sheet("ตารางรวมเดือน"), PE = sheet("รายการ PO ทั้งหมด").filter(r => /^\d{4}-\d\d-\d\d$/.test(String(r[0]))), PL = sheet("แผนจ่ายเงิน");
       for (const r of O.rows) {
@@ -148,7 +171,7 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       }
       const G = sheet("สรุปตามกลุ่ม"), gt = G.find(x => x[0] === "TOTAL") || []; eq("สรุปตามกลุ่ม TOTAL งบ", gt[1], O.budgetTotal); eq("สรุปตามกลุ่ม TOTAL PO", gt[2], O.committed);
       eq("Summary TOTAL งบ", total(S)[3], O.budgetTotal); eq("Summary TOTAL PO", total(S)[4], O.committed); eq("ของเข้ารายเดือน TOTAL งบ", total(IM)[2], O.budgetTotal); eq("ของเข้ารายเดือน TOTAL PO", total(IM)[6], O.committed);
-      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));   // "-" = 0 เหมือนระดับแถว
+      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));
       eq("PO Entries: จำนวนแถว", PE.length, O.itemCount, 0); eq("PO Entries: ยอดรวม", PE.reduce((a, r) => a + r[6], 0), O.committed);
       const ia = (PL[3] || []).indexOf("ยอดต้องจ่าย (THB)"), is = (PL[3] || []).indexOf("สถานะจ่าย"), body = PL.slice(4).filter(r => typeof r[ia] === "number" && r[7] !== "TOTAL"), add = (a) => r2(a.reduce((x, r) => x + r[ia], 0));
       eq("แผนจ่าย: รวม = มูลค่า PO", add(body), O.committed); eq("แผนจ่าย: จ่ายแล้ว = การ์ดชำระแล้ว", add(body.filter(r => r[is] === "จ่ายแล้ว")), O.paid); eq("แผนจ่าย: จำนวนงวด", body.length, O.lines.length, 0);
@@ -159,6 +182,16 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       const c = clean(await text("[data-project-card=p1]")), badge = (label, n) => ok(`${label} ${n}`, n ? new RegExp(`(^|\\D)${n}\\s*${label}`).test(c) : !c.includes(label), c);
       ok("งบรวม", c.includes("฿" + kfmt(O.budgetTotal)), c); ok("ต้องจ่ายเดือนนี้", O.dueNow < 500 || c.includes("฿" + kfmt(O.dueNow)), c); badge("ของเข้าล่าช้า", O.lateCount); badge("หมวดเกินงบ", O.overCodes.length);
     }, false);
+    // fixture ที่มี usdRate: ส่งออก Excel ทั้ง 3 ฝ่ายอีกรอบแบบเปิด USD แล้วตรวจเฉพาะช่องเงิน (฿ และ $) — ช่อง $ ต้องเป็นตัวเลขปัดสตางค์ ไม่เป็น -0 เหมือนช่องบาท
+    // (ตรวจอื่น ๆ อ่านตัวเลขตามตำแหน่งคอลัมน์แบบไม่มี USD จึงไม่รันในรอบนี้)
+    if (P.usdRate) {
+      KV["tcs-projects"] = [{ ...KV["tcs-projects"][0], usdRate: P.usdRate }];
+      for (const role of ["qs", "procurement", "accounting"]) await visit(`Excel USD ${role}`, role, async ({ page, sheets }) => {
+        await sheets();
+        const usd = await page.evaluate(() => (window.__WS || []).reduce((n, ws) => n + Object.values(ws).filter(c => String(c?.s?.numFmt || "").startsWith('"$"')).length, 0));
+        ok("มีช่อง $ ให้ตรวจ", usd > 0, "ไม่พบช่องรูปแบบ USD เลย");
+      });
+    }
     const mine = results.slice(start); if (mine.some(r => !r.ok)) console.log(`  ${P.name}: ${mine.filter(r => r.ok).length}/${mine.length}`);
   }
   await browser.close();

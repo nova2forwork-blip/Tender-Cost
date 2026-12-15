@@ -190,9 +190,10 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.021";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.022";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.022", date: "2026-12-15", th: ["Excel: ช่องเงินทุกช่องเก็บเป็นตัวเลขจริง ช่องที่เป็นศูนย์แสดง \"-\" ด้วยรูปแบบตัวเลข (เดิมชีตตารางรวมเดือนพิมพ์ \"-\" เป็นตัวอักษร เขียนสูตรต่อแล้วขึ้น #VALUE!) · แถว TOTAL ช่องเดือนในชีตของเข้ารายเดือนเป็นตัวเลข", "Excel: เงินบาทแสดงทศนิยม 2 ตำแหน่ง ติดลบใส่วงเล็บแบบเดียวกับหน้าบัญชี เช่น (฿5,000.40) และไม่มี \"-฿0\" จากเศษทศนิยมอีก", "จัดซื้อ: หน้าต่างสรุปรหัส และหัวกลุ่มในรายการ PO / แท็บติดตาม ยอดที่ลงตัวพอดีงบ (เช่น งบ 1,000.30 · Stock 100.10 · PO 900.20) ไม่ขึ้น \"เกินงบ ฿0\" อีก — ทุกจุดใช้ยอดคงเหลือชุดเดียวกัน (สูตรคงเหลือที่เขียนซ้ำนอกศูนย์กลางลดจาก 34 เหลือ 30 จุด)", "ระบบตรวจอัตโนมัติ: ตรวจช่องเงินทุกช่องของ Excel ทุกฝ่าย (QS / จัดซื้อ / บัญชี) ว่าเป็นตัวเลขปัดสตางค์ ไม่เป็น -0 และใช้รูปแบบเงินชุดเดียว — รวมคอลัมน์ USD ด้วย"], en: ["Excel: every money cell is a real number; zero shows \"-\" through the number format (the monthly matrix sheet used to write \"-\" as text, so formulas gave #VALUE!) · the TOTAL row of month columns in the incoming-monthly sheet is now numeric", "Excel: baht shows 2 decimals and negatives in brackets like the accounting screen, e.g. (฿5,000.40); no more \"-฿0\" from rounding residue", "Procurement: the code summary and the group headers in the PO list / tracking tab no longer show \"Over budget ฿0\" when a code is exactly on budget (e.g. budget 1,000.30, stock 100.10, PO 900.20); duplicated balance formulas outside the core went from 34 to 30", "Automated checks: every money cell in every Excel export (QS / procurement / accounting) must be a number rounded to cents, never -0, with the single money format, including the USD columns"] },
   { v: "1.0.021", date: "2026-12-15", th: ["มือถือ/แท็บเล็ต: ปุ่ม \"ดูจัดซื้อ\" / \"กลับหน้าบัญชี\" และป้ายดูอย่างเดียวบนแถบหัวเหลือแค่ไอคอน — ไม่ทับสถานะ sync และปุ่มผู้ใช้ และเห็นชื่อโครงการ (เดิมภาษาอังกฤษชื่อโครงการหายและปุ่มทับกัน)"],
     en: ["Phone/tablet: the \"View procurement\" / \"Back to Accounting\" button and the view-only tag in the header are icon-only — no longer covering the sync status and user button, and the project name shows again"] },
   { v: "1.0.020", date: "2026-12-15", th: ["บัญชี: รหัสที่งบติดลบ (งานเพิ่มหักจนติดลบ) แต่ยังไม่มี PO แสดงในตารางงบรายรหัสและ Excel แล้ว — ยอดงบรวมท้ายตาราง ชีตสรุปงบประมาณ และชีตสรุปตามกลุ่ม ตรงกับการ์ดงบประมาณ"],
@@ -359,6 +360,8 @@ const migratePO = (p) => {
   return { ...p, supplier, paymentType, creditDays, items };
 };
 
+// ปัดเป็นสตางค์ (2 ตำแหน่ง) — ตัวเดียวทั้งระบบ · ผลเป็น 0 ให้เป็น 0 ธรรมดาเสมอ (Math.round(-0.3) ได้ -0 → Excel แสดง "(0.00)" หรือ "-฿0")
+const roundCents = (v) => { const x = Math.round((parseFloat(v) || 0) * 100) / 100; return x === 0 ? 0 : x; };
 const poItems = (p) => migratePO(p).items;
 const poTotal = (p) => poItems(p).reduce((s,it) => s + (parseFloat(it.amount)||0), 0);
 // "% Take off" = % ที่จัดซื้อพิมพ์เองในแต่ละบรรทัด PO/แผน (ช่อง "% ของยอดสั่ง (กรอกเอง)" → it.pct)
@@ -411,7 +414,7 @@ const itemOrdered   = (it) => parseFloat(it.amount)||0;
 const itemReceived  = (it) => (it.rounds||[]).filter(roundReceived).reduce((s,r)=>s+(parseFloat(r.actualAmount)||0),0);
 const itemEntered   = (it) => (it.rounds||[]).reduce((s,r)=>s+(parseFloat(r.actualAmount)||0),0);
 // ปัดเป็นสตางค์ (2 ตำแหน่ง) กันเศษย่อยกว่าสตางค์ทำให้ "เหลือรับ 0.00" แต่ระบบยังคิดว่าไม่ครบ
-const itemRemaining = (it) => Math.max(Math.round((itemOrdered(it) - itemEntered(it)) * 100) / 100, 0);
+const itemRemaining = (it) => Math.max(roundCents(itemOrdered(it) - itemEntered(it)), 0);
 
 // ─── Edit history / audit log ──────────────────────────────────────────────
 // Every PO keeps a short log of who changed what and when, so procurement
@@ -542,14 +545,14 @@ const poPayLines = (p) => {
       let left = itemAmt;
       const recv = rounds.filter(roundReceived).sort((a,b)=>a.actualDate.localeCompare(b.actualDate));
       recv.forEach(r => {
-        const amount = Math.round(Math.min(parseFloat(r.actualAmount)||0, left)*100)/100;
+        const amount = roundCents(Math.min(parseFloat(r.actualAmount)||0, left));
         if (amount <= 0.005) return;
         left -= amount;
         const paid = roundPaid(P, r);
         out.push({ itemIdx, code: it.code||"", incoming: r.actualDate, incomingType: "จริง",
           payDate: dueOf(r.actualDate), amount, received: true, paid, paidAmount: paid ? amount : 0 });
       });
-      left = Math.round(left*100)/100;
+      left = roundCents(left);
       if (left > 0.005) {
         const next = rounds.filter(r=>!roundReceived(r)).map(r=>r.actualDate||r.planDate).filter(Boolean).sort();
         const incoming = next[0] || "";
@@ -1011,7 +1014,7 @@ const monthAddValue = (additions, m, code) => parseFloat(additions?.[m]?.[code])
 // ทำให้งบคงเหลือ / เกินงบ ของจัดซื้อและบัญชีรวมส่วนเผื่อนี้ด้วย (ตัดสินใจ 2026-09-26) · งานเพิ่มรายเดือนไม่ถูกบวก %
 const WASTE_RATE = 0.03;
 const WASTE_LBL  = "3%";
-const wasteOf   = (v) => Math.round((parseFloat(v) || 0) * WASTE_RATE * 100) / 100;   // ปัดเป็นสตางค์ ให้จอ/Excel/เทียบ PO ตรงกัน
+const wasteOf   = (v) => roundCents((parseFloat(v) || 0) * WASTE_RATE);   // ปัดเป็นสตางค์ ให้จอ/Excel/เทียบ PO ตรงกัน
 const withWaste = (v) => (parseFloat(v) || 0) + wasteOf(v);
 // คำนวณ "ยอดแม่" ใหม่จากข้อมูลย่อย — ใช้หลังรวมการแก้จาก 2 เครื่อง (ยอดแม่เก็บเป็นค่าสรุป ถ้ารวมทีละช่อง
 // ยอดแม่จะเป็นของเครื่องใดเครื่องหนึ่ง ไม่ตรงกับผลรวมลูก) · กติกาเดียวกับตอนกดบันทึกในหน้า QS
@@ -1070,7 +1073,7 @@ const monthRowBreakdown = (additions, m, code, cols) => {
   const vals = cols.map(c => parseFloat(obj[`${code}:${c.id}`]) || 0);
   const sumCols = vals.reduce((s, v) => s + v, 0);
   const total = isNaN(plainRaw) ? sumCols : plainRaw;
-  const other = Math.round((total - sumCols) * 100) / 100;
+  const other = roundCents(total - sumCols);
   return { vals, other, total };
 };
 const OTHER_COL_LABEL = "อื่น ๆ / รายการย่อย";
@@ -1102,7 +1105,9 @@ const hiddenSafeForPO = (hiddenAccounts=[], poEntries=[]) => { const withPO = po
 const codeBalance = (code, { budget = 0, poEntries = [], plans = [] } = {}) => {
   const sumItems = (list, field) => (list || []).reduce((s, p) => s + poItems(p).filter(it => it.code === code).reduce((a, it) => a + (parseFloat(it[field]) || 0), 0), 0);
   const b = parseFloat(budget) || 0, stock = sumItems(poEntries, "store"), committed = sumItems(poEntries, "amount"), planned = sumItems(plans, "amount");
-  return { budget: b, stock, committed, planned, variance: b - committed, balance: b - stock - committed, pending: b - stock - committed - planned };
+  // ปัดสตางค์ทุกผลลัพธ์: 1,000.30 − 100.10 − 900.20 ใน JS = −0.00000000000011 → ไม่ปัดจะขึ้น "เกินงบ ฿0.00"
+  return { budget: roundCents(b), stock: roundCents(stock), committed: roundCents(committed), planned: roundCents(planned),
+    variance: roundCents(b - committed), balance: roundCents(b - stock - committed), pending: roundCents(b - stock - committed - planned) };
 };
 // ตัวเลขสรุปของโครงการสำหรับการ์ดหน้ารายการโครงการ — สูตรเดียวกับการ์ดสรุปหน้าบัญชี
 // (งบรวม = เฉพาะรหัสระดับบน, ผูกพัน = มูลค่า PO ทั้งหมด, ต้องจ่ายเดือนนี้ = คงเหลือถึงเดือนนี้ รวมค้างจ่าย)
@@ -1122,4 +1127,4 @@ const projectSummary = ({ tenders = {}, additions = {}, extra = [], hidden = [],
   return { budget, committed, pct: budget > 0 ? committed / budget * 100 : 0, dueNow, poCount: (po || []).length, late, overCodes };
 };
 
-export { ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, codeBalance, projectSummary };
+export { ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, roundCents, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, codeBalance, projectSummary };
