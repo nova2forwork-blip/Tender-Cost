@@ -8,6 +8,7 @@ const steps = [
   ["บันทึกพร้อมกันหลายเครื่อง", ["tests/unit/merge.js"]],
   ...(fast ? [] : [
     ["กรอกและบันทึกบนหน้าจอ", ["tests/browser/flows.js"]],
+    ["หน้าตา · มือถือ 390px · ภาษาอังกฤษ", ["tests/browser/screens.js"]],
     ["ตัวเลขทุกหน้า + Excel เทียบเครื่องคิดเลขอิสระ", ["tests/browser/audit.js", "3"]],
   ]),
 ];

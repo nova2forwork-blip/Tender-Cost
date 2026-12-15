@@ -1,0 +1,149 @@
+// หน้าตา · มือถือ 390px · ภาษาอังกฤษ: เปิดทุกแผนกบนจอคอมและมือถือ ทั้งไทยและอังกฤษ ด้วยข้อมูลสมมติ (ไม่อ่าน/เขียนฐานข้อมูลจริง)
+// ตรวจเฉพาะหน้าตาและข้อความ ไม่ตรวจตัวเลข (ตัวเลขอยู่ใน audit.js) · ภาพหน้าจอทุกจอเก็บไว้ที่ node_modules/.cache/tender-tests/screens/
+const launch = require("./launch.js"), fs = require("fs"), path = require("path"), { buildApp, OUT } = require("../build.js");
+const SHOTS = path.join(OUT, "screens"); fs.mkdirSync(SHOTS, { recursive: true });
+const NAME = "Alpha Tower";
+const PO1 = { id: "P1", date: "2026-09-02", status: "PO Issued", supplier: { name: "Alpha", poNumber: "TEST-1" }, paymentType: "credit", creditDays: 30, history: [],
+  items: [{ id: "i1", code: "511015", amount: "60000", pct: "60", store: "", rounds: [{ id: "r1", planDate: "2026-09-20", planAmount: "60000", actualDate: "", actualAmount: "" }] }] };
+const KV = () => ({ "tcs-projects": [{ id: "p1", name: NAME, area: "1200", panels: "40", createdAt: "2026-09-01T00:00:00Z" }], "tcs-tenders-p1": { "511010": 111111, "511015": 200000, $saved: true },
+  "tcs-additions-p1": {}, "tcs-extra-p1": [], "tcs-po-p1": [PO1], "tcs-hidden-p1": [], "tcs-inplan-p1": [] });
+const DESKTOP = { name: "คอม", width: 1400, height: 950 }, PHONE = { name: "มือถือ", width: 390, height: 844, isMobile: true, hasTouch: true };
+const SCREENS = [["เข้าสู่ระบบ", null], ["รายการโครงการ", "qs"], ["QS", "qs"], ["จัดซื้อ", "procurement"], ["บัญชี", "accounting"]];
+
+// ปัญหาที่รู้แล้วแต่ยังไม่แก้: แสดงทุกครั้งที่รัน ไม่ทำให้ไม่ผ่าน · ถ้าแก้แล้วแต่ยังอยู่ในรายการ → ไม่ผ่าน ให้ลบออก
+const KNOWN = {
+  "มือถือ en บัญชี: ปุ่มบนแถบหัวไม่ทับกัน": "ปุ่ม View procurement ยาวจนทับสถานะ sync และปุ่มผู้ใช้",
+  "มือถือ en บัญชี: เห็นชื่อโครงการบนแถบหัว": "ชื่อโครงการถูกบีบจนกว้าง 0px",
+};
+let pass = 0, fail = 0; const known = [];
+const ok = (n, c, x = "") => {
+  if (n in KNOWN) { if (c) { fail++; console.log("  ✗", n, "| แก้แล้ว → ลบออกจาก KNOWN ใน screens.js"); } else known.push(`${n} — ${KNOWN[n]}`); return; }
+  c ? pass++ : fail++; if (!c) console.log("  ✗", n, "|", String(x).slice(0, 300));
+};
+
+// วัดหน้าจอจากในเบราว์เซอร์: ล้นแนวนอน · ข้อความเสีย · ภาษาไทยที่หลุดในโหมดอังกฤษ (ยกเว้น ฿) · ของบนแถบหัวทับกัน · แถบเมนูล่าง
+const measure = () => {
+  const shown = (el) => { const b = el.getBoundingClientRect(), s = getComputedStyle(el); return b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+  const thai = new Set(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) if (/[฀-฾เ-๿]/.test(n.textContent) && n.parentElement && shown(n.parentElement)) thai.add(n.textContent.trim().slice(0, 40));
+  const bar = document.querySelector(".shell-bar"), over = []; let nameW = null;
+  if (bar) {
+    const all = [...bar.querySelectorAll("button, span[title], [data-view-only], .sync-badge")].filter(shown), leaf = all.filter(a => !all.some(b => b !== a && a.contains(b)));
+    const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.className || el.tagName).toString().trim().slice(0, 20);
+    for (let i = 0; i < leaf.length; i++) for (let j = i + 1; j < leaf.length; j++) {
+      const a = leaf[i].getBoundingClientRect(), b = leaf[j].getBoundingClientRect();
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) over.push(`${label(leaf[i])} × ${label(leaf[j])}`);
+    }
+    const name = [...bar.querySelectorAll("nav span[title]")][0]; nameW = name ? name.getBoundingClientRect().width : 0;
+  }
+  const nav = document.querySelector("[data-bottom-nav]"), nb = nav && nav.getBoundingClientRect(), btns = [...document.querySelectorAll("[data-bnav]")].map(b => b.getBoundingClientRect());
+  const cards = [...document.querySelectorAll(".stat-card")].filter(shown).map(c => c.getBoundingClientRect().right);
+  return { scrollW: document.scrollingElement.scrollWidth, winW: innerWidth, winH: innerHeight, broken: (document.body.innerText.match(/\bundefined\b|\bNaN\b|\[object Object\]/g) || []).slice(0, 3),
+    thai: [...thai].slice(0, 6), over, nameW, hasBar: !!bar, nav: nav ? { top: nb.top, bottom: nb.bottom, height: nb.height, n: btns.length, minH: Math.min(...btns.map(b => b.height)) } : null,
+    padBottom: parseFloat(getComputedStyle(document.body).paddingBottom) || 0, cardsRight: cards.length ? Math.max(...cards) : 0 };
+};
+
+(async () => {
+  const url = await buildApp(), browser = await launch();
+  const open = async (vp, lang, role, enter, extra = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: !!vp.isMobile, hasTouch: !!vp.hasTouch });
+    const page = await ctx.newPage(), errors = [], native = []; page.setDefaultTimeout(5000);
+    page.on("pageerror", e => errors.push(e.message)); page.on("dialog", d => { native.push(d.message()); d.dismiss(); });
+    await page.route(/^https?:/, r => r.abort());
+    await page.addInitScript((s) => { localStorage.setItem("tcs-lang", s.lang); if (s.role) window.__SESSION = { id: "u1", name: "Tester", role: s.role }; window.__KV = s.kv; Object.assign(window, s.extra); }, { lang, role, kv: KV(), extra });
+    try {
+      await page.goto(url); await page.waitForTimeout(250);
+      if (enter) { await page.getByText(NAME, { exact: true }).first().click(); await page.waitForTimeout(350); }
+    } catch (e) { await ctx.close(); throw e; }
+    return { page, errors, native, close: () => ctx.close() };
+  };
+  const openOr = async (tag, ...args) => { try { return await open(...args); } catch (e) { ok(`${tag}: เปิดหน้าจอได้`, false, e.message); return null; } };
+  const checkScreen = async (tag, vp, lang, page, inProject) => {
+    const m = await page.evaluate(measure), phone = vp === PHONE;
+    ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px · จอ ${m.winW}px`);
+    ok(`${tag}: ไม่มี undefined / NaN บนจอ`, !m.broken.length, m.broken.join(" | "));
+    ok(`${tag}: การ์ดสรุปอยู่ในจอ`, m.cardsRight <= m.winW + 1, `ขอบขวาการ์ด ${m.cardsRight}px`);
+    if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+    if (inProject) {
+      ok(`${tag}: ปุ่มบนแถบหัวไม่ทับกัน`, m.hasBar && !m.over.length, m.over.join(" | "));
+      ok(`${tag}: เห็นชื่อโครงการบนแถบหัว`, m.nameW >= 24, `กว้าง ${m.nameW}px`);
+      if (phone) {
+        ok(`${tag}: มีแถบเมนูล่างติดขอบจอ`, m.nav && m.nav.n >= 3 && Math.abs(m.nav.bottom - m.winH) <= 1, JSON.stringify(m.nav));
+        ok(`${tag}: ปุ่มเมนูล่างสูงพอให้นิ้วแตะ (≥ 44px)`, m.nav && m.nav.minH >= 44, m.nav && m.nav.minH);
+        ok(`${tag}: เว้นท้ายหน้าไว้ให้เมนูล่าง ไม่บังเนื้อหา`, m.nav && m.padBottom >= m.nav.height - 0.5, `padding-bottom ${m.padBottom}px · เมนูล่างสูง ${m.nav && m.nav.height}px`);
+      } else ok(`${tag}: จอคอมไม่มีแถบเมนูล่าง`, !m.nav, JSON.stringify(m.nav));
+    }
+    return m;
+  };
+
+  // 1) ทุกแผนก × จอคอม/มือถือ × ไทย/อังกฤษ
+  for (const vp of [DESKTOP, PHONE]) for (const lang of ["th", "en"]) for (const [screen, role] of SCREENS) {
+    const tag = `${vp.name} ${lang} ${screen}`, inProject = !["เข้าสู่ระบบ", "รายการโครงการ"].includes(screen);
+    const s = await openOr(tag, vp, lang, role, inProject); if (!s) continue;
+    try {
+      if (screen === "รายการโครงการ") ok(`${tag}: เห็นการ์ดโครงการ`, await s.page.locator("[data-project-card=p1]").count() === 1);
+      await checkScreen(tag, vp, lang, s.page, inProject);
+      await s.page.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-${role || "login"}${screen === "รายการโครงการ" ? "-home" : ""}.png`) });
+    } catch (e) { ok(`${tag}: เปิดหน้าจอจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); ok(`${tag}: ไม่ใช้ป๊อปอัพของเบราว์เซอร์`, !s.native.length, s.native.join(" | "));
+    await s.close();
+  }
+
+  // 2) มือถือ: กดทุกแท็บในเมนูล่างของแต่ละแผนก แล้วหน้ายังไม่ล้นจอ (Export ข้ามไว้ เพราะไม่เปลี่ยนหน้า)
+  for (const lang of ["th", "en"]) for (const [screen, role] of SCREENS.slice(2)) {
+    const probe = await openOr(`มือถือ ${lang} ${screen}`, PHONE, lang, role, true); if (!probe) continue;
+    const keys = await probe.page.locator("[data-bnav]").evaluateAll(b => b.map(x => x.dataset.bnav)); await probe.close();
+    for (const key of keys.filter(k => !/export/i.test(k))) {
+      const tag = `มือถือ ${lang} ${screen} › ${key}`, s = await openOr(tag, PHONE, lang, role, true); if (!s) continue;
+      try {
+        await s.page.locator(`[data-bnav='${key}']`).click(); await s.page.waitForTimeout(300);
+        const m = await s.page.evaluate(measure);
+        ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`); ok(`${tag}: ไม่มี undefined / NaN บนจอ`, !m.broken.length, m.broken.join(" | "));
+        if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+        await s.page.screenshot({ path: path.join(SHOTS, `390-${lang}-${role}-${key}.png`) });
+      } catch (e) { ok(`${tag}: กดแท็บได้`, false, e.message); }
+      ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+    }
+  }
+
+  // 3) ปุ่มสลับภาษาบนหน้าเข้าสู่ระบบ: สลับไป-กลับได้ และจำภาษาที่เลือก
+  const login = await openOr("สลับภาษา", DESKTOP, "th", null, false);
+  if (login) {
+    const s = login, p = s.page, seen = async (re) => (await p.getByText(re).count()) > 0;
+    try {
+      ok("สลับภาษา: เริ่มเป็นไทย", await seen(/^เข้าสู่ระบบ$/));
+      await p.locator("button", { hasText: "TH" }).first().click(); await p.waitForTimeout(150);
+      ok("สลับภาษา: กดแล้วเป็นอังกฤษ", await seen(/^Sign in$/) && !(await seen(/^เข้าสู่ระบบ$/)));
+      ok("สลับภาษา: จำภาษาที่เลือกไว้", await p.evaluate(() => localStorage.getItem("tcs-lang")) === "en");
+      await p.locator("button", { hasText: "EN" }).first().click(); await p.waitForTimeout(150);
+      ok("สลับภาษา: กดอีกครั้งกลับเป็นไทย", await seen(/^เข้าสู่ระบบ$/));
+    } catch (e) { ok("สลับภาษา: เดินจนจบ", false, e.message); }
+    ok("สลับภาษา: ไม่มี error ในหน้า", !s.errors.length, s.errors.join(" | ")); await s.close();
+  }
+
+  // 4) Excel เป็นภาษาไทยเสมอ (CLAUDE.md: src/excel.js ไทยเสมอ): Export ตอนจอเป็นอังกฤษต้องได้ไฟล์เหมือนตอนจอเป็นไทยทุกช่อง และหลัง Export จอยังเป็นอังกฤษ
+  for (const [screen, role, title] of [["QS", "qs", "สรุป"], ["จัดซื้อ", "procurement", "สรุปจัดซื้อ"], ["บัญชี", "accounting", "สรุปงบประมาณ"]]) {
+    const sheets = {}, after = {};
+    for (const lang of ["th", "en"]) {
+      const s = await openOr(`Excel ${screen} ${lang}`, DESKTOP, lang, role, true); if (!s) continue; const p = s.page;
+      try {
+        await p.evaluate(() => { (window.__SHEETS || []).length = 0; }); await p.locator("button", { hasText: /Export/ }).first().click(); await p.waitForTimeout(600);
+        sheets[lang] = await p.evaluate(() => JSON.stringify(window.__SHEETS || [])); after[lang] = (await p.evaluate(measure)).thai;
+      } catch (e) { ok(`Excel ${screen} ${lang}: เดินจนจบ`, false, e.message); }
+      ok(`Excel ${screen} ${lang}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+    }
+    const th = JSON.parse(sheets.th || "[]"), en = JSON.parse(sheets.en || "[]"), diff = [];
+    for (let i = 0; i < Math.max(en.length, th.length); i++) for (let r = 0; r < Math.max(en[i]?.length || 0, th[i]?.length || 0); r++)
+      for (let c = 0; c < Math.max(en[i]?.[r]?.length || 0, th[i]?.[r]?.length || 0); c++) {
+        const a = en[i]?.[r]?.[c], b = th[i]?.[r]?.[c]; if (JSON.stringify(a) !== JSON.stringify(b)) diff.push(`ชีต ${i + 1} แถว ${r + 1} คอลัมน์ ${c + 1}: อังกฤษ "${a}" ≠ ไทย "${b}"`);
+      }
+    ok(`Excel ${screen}: มีชีตที่ขึ้นต้นด้วย "${title}"`, th.some(rows => String((rows[0] || [])[0] ?? "").startsWith(title)), th.map(rows => (rows[0] || [])[0]).join(" | "));
+    ok(`Excel ${screen}: จออังกฤษได้ไฟล์ภาษาไทยเหมือนจอไทยทุกช่อง`, th.length > 0 && en.length === th.length && !diff.length, diff.slice(0, 3).join(" · ") || `ชีต ${en.length} / ${th.length}`);
+    ok(`Excel ${screen}: หลัง Export จออังกฤษยังเป็นอังกฤษ`, after.en && !after.en.length, (after.en || []).join(" | "));
+  }
+
+  await browser.close();
+  known.forEach(k => console.log("  ! รู้แล้ว ยังไม่แก้:", k));
+  console.log(`ภาพหน้าจอ: ${SHOTS}`);
+  console.log(`${pass} passed, ${fail} failed${known.length ? `, ${known.length} known` : ""}`); process.exit(fail ? 1 : 0);
+})().catch(e => { console.log("ERROR", e.stack); process.exit(2); });
