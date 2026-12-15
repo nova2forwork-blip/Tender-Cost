@@ -17,7 +17,14 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
   const topCodes = [...std.filter(c => !effHidden.includes(c)), ...topExtras], qsCodes = [...std.filter(c => !hidden.includes(c)), ...topExtras];
   const byCode = (list, field) => (c) => r2(sum(list, p => sum(itemsOf(p).filter(it => it.code === c), it => num(it[field]))));
   const committedOf = byCode(po, "amount"), stockOf = byCode(po, "store"), plannedOf = byCode(plans, "amount");
-  const orphanCodes = [...poCodes].filter(c => !topCodes.includes(c));
+  const orphanCodes = [...new Set([...poCodes, ...plans.flatMap(p => itemsOf(p).map(it => it.code)).filter(Boolean)])].filter(c => !topCodes.includes(c));   // รหัสที่ถูกลบแต่ยังมี PO/แผน
+  // แถวไหนขึ้นตาราง (ผู้ใช้ตัดสิน 2026-12-15): มียอดใดยอดหนึ่งไม่เป็น 0 หลังปัดสตางค์ — เศษ 0.10 + 0.20 − 0.30 ไม่นับ · PO ยอด 0 บาทไม่นับ
+  const shown = (...v) => v.some(x => r2(x) !== 0);
+  const groupOf = (c) => (accounts.find(a => a.code === c) || extra.find(e => e.code === c) || {}).group || "Other";
+  const acctCodes = [...topCodes, ...orphanCodes].filter(c => shown(budgetOf(c), committedOf(c), stockOf(c), plannedOf(c)));   // บัญชี/จัดซื้อ: งบ · PO · Stock · แผน
+  // กลุ่ม (กราฟ + ชีต By Group) ใช้ยอดรวมของกลุ่ม (ผู้ใช้ตัดสิน 2026-12-15): งบ +5,000 กับ −5,000 ไม่มี PO/Stock/แผน → กลุ่มซ่อน
+  // ทั้งที่ 2 รหัสยังขึ้นแถวในตาราง (ทุกคอลัมน์ของกลุ่มเป็น "-" และแท่ง 0 ทำให้กราฟมือถือรก)
+  const acctGroups = [...new Set([...topCodes, ...orphanCodes].map(groupOf))].filter(g => { const cs = [...topCodes, ...orphanCodes].filter(c => groupOf(c) === g); return shown(...[budgetOf, committedOf, stockOf, plannedOf].map(f => sum(cs, f))); });
   const poTotal = (p) => r2(sum(itemsOf(p), it => num(it.amount)));
   const budgetTotal = r2(sum(topCodes, budgetOf)), committed = r2(sum(po, poTotal)), stockTotal = r2(sum(po, p => sum(itemsOf(p), it => num(it.store))));
   // งวดรับของ / จ่ายเงิน
@@ -58,7 +65,10 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
     dueNow: r2(sum(lines.filter(l => l.month && l.month <= THIS_M && !notInYet(l)), remain)), dueNext: r2(sum(lines.filter(l => l.month === NEXT_M), remain)),
     overCodes: topCodes.filter(c => budgetOf(c) > 0 && committedOf(c) > budgetOf(c) + 0.005),
     statusOf: (b, c) => c > 0 && b <= 0 ? "ไม่มีงบ" : c > b && b > 0 ? "เกินงบ" : c > 0 ? "OK" : b > 0 ? "ยังไม่ PO" : "-",
-    rows: [...topCodes, ...orphanCodes].map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })).filter(r => Math.abs(r.budget) >= 0.005 || r.committed > 0),   // รหัสงบติดลบก็เป็นแถว (ผู้ใช้ยืนยัน 2026-12-15: งบรวม 201,000)
+    // ไฟล์ "Export เดือนนี้" ของ QS: ยอดสะสมถึงเดือนที่เลือก — แถวขึ้นเมื่อ ราคาเดิม · ยอดสะสมถึงเดือนนี้ · งานเพิ่มเดือนนี้ ไม่เป็น 0 หลังปัดสตางค์
+    qsMonthRows: (m) => qsCodes.filter(c => shown(num(tenders[c]), num(tenders[c]) + waste(c) + sum(months.filter(x => x <= m), x => num((additions[x] || {})[c])), num((additions[m] || {})[c]))),
+    acctGroups, qsRows: qsCodes.filter(c => shown(num(tenders[c]), budgetOf(c), ...months.map(m => num((additions[m] || {})[c])))),   // QS ดูฝั่งงบอย่างเดียว: ราคาเดิม · งานเพิ่มเดือนใดเดือนหนึ่ง · งบรวม
+    rows: acctCodes.map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })),   // รหัสงบติดลบก็เป็นแถว (ผู้ใช้ยืนยัน 2026-12-15: งบรวม 201,000)
     itemCount: sum(po, p => itemsOf(p).length),
   };
 }

@@ -1,0 +1,32 @@
+{
+  "name": "Fixed: row filter A-H",
+  "usdRate": "36.5",
+  "tenders": { "$saved": true, "511010": 100000, "511055": 0, "511020": 0, "511045": 0 },
+  "additions": {
+    "2026-09": { "$saved": true, "511055": -5000, "511020": 0.1, "511045": 1000.3, "511350": 5000, "511353": -5000 },
+    "2026-10": { "$saved": true, "511020": 0.2 },
+    "2026-11": { "$saved": true, "511020": -0.3 }
+  },
+  "extra": [], "hidden": [],
+  "po": [
+    { "id": "RF1", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-RF1" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "a1", "code": "511010", "amount": "50000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "50000", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF2", "date": "2026-09-03", "status": "PO Issued", "supplier": { "name": "Beta", "poNumber": "TEST-RF2" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "d1", "code": "511045", "amount": "100.10", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-21", "planAmount": "100.10", "actualDate": "", "actualAmount": "" } ] },
+                 { "id": "d2", "code": "511045", "amount": "900.20", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-21", "planAmount": "900.20", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF3", "date": "2026-09-04", "status": "PO Issued", "supplier": { "name": "Gamma", "poNumber": "TEST-RF3" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "e1", "code": "511093", "amount": "2000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-22", "planAmount": "2000", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF4", "date": "2026-09-05", "status": "PO Issued", "supplier": { "name": "Delta", "poNumber": "TEST-RF4" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "f1", "code": "511125", "amount": "0", "store": "",
+                   "rounds": [] } ] }
+  ],
+  "plans": [
+    { "id": "RFP1", "isPlan": true, "date": "2026-09-06", "status": "PO Issued", "supplier": { "name": "", "poNumber": "" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "g1", "code": "511128", "amount": "3000",
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-15", "planAmount": "3000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}
