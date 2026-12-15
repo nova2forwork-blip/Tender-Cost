@@ -116,9 +116,10 @@ tender-web/
 
 ```bash
 npm install
-npm run check        # ตรวจทั้งหมด รวมเปิดแอปจริงใน Chrome (ประมาณ 1 นาที)
+npm run check        # ตรวจทั้งหมด รวมเปิดแอปจริงใน Chrome (ประมาณ 2 นาที)
 npm run check:fast   # เฉพาะที่ไม่ต้องเปิดเบราว์เซอร์ (ไม่กี่วินาที)
 npm run audit -- 12  # เทียบตัวเลขทุกหน้ากับโครงการสุ่ม 12 โครงการ
+npm run screens      # หน้าตาทุกแผนก จอคอม + มือถือ 390px ไทย + อังกฤษ (ภาพหน้าจออยู่ที่ node_modules/.cache/tender-tests/screens/)
 ```
 
 - `npm run build` รัน `check:fast` ก่อนเสมอ ถ้าไม่ผ่าน Vercel จะไม่ปล่อยเวอร์ชันนั้น และเว็บเดิมยังใช้งานได้ตามปกติ
