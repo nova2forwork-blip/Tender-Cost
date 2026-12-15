@@ -1,18 +1,7 @@
 {
   "src/accounting.jsx": {
     "tc/balance-in-core": {
-      "count": 7
-    },
-    "tc/stock-in-core": {
-      "count": 1
-    }
-  },
-  "src/excel.js": {
-    "tc/balance-in-core": {
       "count": 6
-    },
-    "tc/stock-in-core": {
-      "count": 2
     }
   },
   "src/procurement.jsx": {

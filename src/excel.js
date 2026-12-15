@@ -1,6 +1,6 @@
 // Tender Cost — สร้างไฟล์ Excel ทุกแผนก (ออกแบบเป็นภาษาไทยเสมอ)
 import * as XLSX from "xlsx-js-style";
-import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, qsRowShown, acctRowShown, isOverBudget, codeBalance, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
 
 // ─── Styling helper ─────────────────────────────────────────────────────────
 // Lays down a colored title bar (merged across every column), optional gray
@@ -323,17 +323,17 @@ function exportQSExcel(project, tenderCosts, additions, extraItems=[], hiddenAcc
   const combinedBudget = buildCombinedBudget(tenderCosts, additions);
   const accounts = exportAccountList(extraItems, hiddenAccounts);
   // รายการบัญชีที่มีค่า (ใช้ร่วมกันทั้ง 2 ชีต เพื่อให้ตำแหน่งแถวตรงกัน → ลิงก์สูตรได้)
-  const dashList = accounts.filter(a => {
-    const bs = parseFloat(tenderCosts[a.code]) || 0;
-    const tt = parseFloat(combinedBudget[a.code]) || 0;
-    return !(tt <= 0 && bs <= 0);
-  });
+  // กติกา QS กลาง (core): ราคาเดิม/งานเพิ่มเดือนใดเดือนหนึ่ง/งบรวม ไม่เป็น 0 หลังปัดสตางค์ — รหัสงบติดลบต้องอยู่
+  // (เดิมตัดทิ้ง → TOTAL บาทไม่รวม แต่ USD แถวเดียวกันรวม และการ์ด "งานเพิ่ม" ชี้ TOTAL ที่ขาดรหัสนั้น)
+  const qsMonths = Object.keys(additions||{}).filter(m => !m.startsWith("$"));
+  const dashList = accounts.filter(a => qsRowShown({ baseline: tenderCosts[a.code], budget: combinedBudget[a.code], monthAdds: qsMonths.map(m => monthAddValue(additions, m, a.code)) }));
 
   // หน้าแรก = สรุป (Dashboard): การ์ดตัวเลข + กราฟยอดเพิ่มรายเดือน (ในหน้าเดียว)
   const dashMonths = [...new Set(Object.keys(additions||{}).filter(k=>!k.startsWith("$")))].sort();
-  const dashItems  = dashMonths.map(m => ({ label: monthShortLabel(m), value: accounts.reduce((s,a)=> s + monthAddValue(additions, m, a.code), 0) }));
-  const dashBase   = accounts.reduce((s,a)=> s + (parseFloat(tenderCosts[a.code])||0), 0);
-  const dashWaste  = accounts.reduce((s,a)=> s + wasteOf(tenderCosts[a.code]), 0);
+  // การ์ด/กราฟ/USD รวมจาก dashList ชุดเดียวกับแถวในตาราง (ไม่ใช่ทุกรหัส) — TOTAL บาท กับการ์ดและ USD มาจากแหล่งเดียว
+  const dashItems  = dashMonths.map(m => ({ label: monthShortLabel(m), value: dashList.reduce((s,a)=> s + monthAddValue(additions, m, a.code), 0) }));
+  const dashBase   = dashList.reduce((s,a)=> s + (parseFloat(tenderCosts[a.code])||0), 0);
+  const dashWaste  = dashList.reduce((s,a)=> s + wasteOf(tenderCosts[a.code]), 0);
   const dashAdded  = dashItems.reduce((s,i)=> s + i.value, 0);
   // แถว TOTAL (A1) ของชีต "งบประมาณ"/"รายเดือน (สรุป)" = 5 + จำนวนแถวข้อมูล
   // (หัวข้อ 3 แถว + หัวตารางแถว 4 → ข้อมูลเริ่มแถว 5 → TOTAL อยู่แถว 5+N)
@@ -543,7 +543,7 @@ function exportQSMonthExcel(project, tenderCosts, additions, month, extraItems=[
     const monthTot = b.total;   // = ค่าหลักที่บันทึกไว้ ตรงกับ "รวมสะสม" และชีตสรุป
     const waste = wasteOf(baseline);
     const cum = baseline + waste + upto.reduce((s, m) => s + monthAddValue(additions, m, a.code), 0);
-    if (monthTot === 0 && baseline === 0 && cum === 0) return;
+    if (!qsRowShown({ baseline, budget: cum, monthAdds: [monthTot, ...vals] })) return;   // กติกา QS กลาง (ปัดสตางค์ก่อนเทียบ 0)
     rows.push([xCode(a.code), a.name, a.group, baseline, waste, ...vals, monthTot, cum, ...(U?[toUsd(cum,rate)]:[])]);
     rowGroups.push(a.group);
     vals.forEach((v, i) => { colTotals[i] += v; });
@@ -594,14 +594,13 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
   const mMonths = [...new Set(Object.values(mCell).flatMap(c=>Object.keys(c)))].filter(Boolean).sort();
   const cellOf = (code,mk) => mCell[code]?.[mk] || null;
   const cellTot = (c) => c ? (c.paid+c.recv+c.po+c.plan) : 0;
-  const budgetOf    = (code) => parseFloat(combinedB[code])||0;
-  const committedOf = (code) => poEntries.reduce((s,p)=>s+poAmountForCode(p,code),0);
-  const plannedOf   = (code) => plansArr.reduce((s,pl)=>s+poAmountForCode(pl,code),0);
-  const stockOf     = (code) => poEntries.reduce((s,p)=>s+poItems(p).filter(it=>it.code===code).reduce((ss,it)=>ss+(parseFloat(it.store)||0),0),0);
+  // ยอดต่อรหัสจาก codeBalance (core) ปัดสตางค์แล้ว — Pending/Balance ไม่มีเศษ −0.00000000000011
+  const cbMemo = {}, cbOf = (code) => (cbMemo[code] = cbMemo[code] || codeBalance(code, { budget: combinedB[code], poEntries, plans: plansArr }));
+  const budgetOf = (c) => cbOf(c).budget, committedOf = (c) => cbOf(c).committed, plannedOf = (c) => cbOf(c).planned, stockOf = (c) => cbOf(c).stock;
   const takeoffOf = (code) => [...poEntries, ...plansArr].reduce((s,p)=>s+poItems(p).filter(it=>it.code===code).reduce((ss,it)=>ss+(parseFloat(it.takeoff)||0),0),0);
   // ทุกรหัสที่มีงบ (รวมงบติดลบ) / PO / Stock / แผน หรือมีของเข้า — เดิมใส่เฉพาะรหัสที่มีของเข้า รหัสที่มีงบแต่ยังไม่มี PO
   // หรือ PO ที่ยังไม่มียอดแผน/ยอดรับ จึงหาย และยอดรวม Tender Cost / Issue PO / Balance Cost ไม่ตรงหน้าสรุป
-  const mCodes = [...new Set([...acctList.map(a => a.code).filter(c => Math.abs(budgetOf(c)) >= 0.005 || committedOf(c) || stockOf(c) || plannedOf(c)), ...Object.keys(mCell)])].sort();
+  const mCodes = acctList.map(a => a.code).filter(c => acctRowShown({ budget: budgetOf(c), committed: committedOf(c), stock: stockOf(c), planned: plannedOf(c) })).sort();   // กติกาบัญชีกลาง (core)
   if (!mCodes.length || !mMonths.length) return;
   // เดือนละ 1 คอลัมน์ (ไม่แยก 3 ช่อง) — ในช่องใส่รายการแบบมีป้ายกำกับ จ่าย/รับ/รอเข้า/แผน
   // ช่วยให้ตารางไม่กว้างเกินเมื่อมีหลายเดือน (เช่น 2 ปี = 24 คอลัมน์ แทน 72)
@@ -641,19 +640,19 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
   const lineCount = {}; // จำนวนบรรทัดสูงสุดต่อแถว → ใช้ตั้งความสูงแถว
   mCodes.forEach((code, ri) => {
     const budget=budgetOf(code), committed=committedOf(code), stock=stockOf(code), planned=plannedOf(code), takeoff=takeoffOf(code);
-    const row = [xCode(code), nameOf(code), budget, takeoff, tkPct(code), stock, committed, budget-stock-committed-planned];
+    const row = [xCode(code), nameOf(code), budget, takeoff, tkPct(code), stock, committed, cbOf(code).pending];
     let maxLines = 1;
     mMonths.forEach(mk => { const l=cellLines(cellOf(code,mk)); maxLines=Math.max(maxLines, l.length||1); row.push(l.length?l.join("\n"):"-"); });
-    row.push(mMonths.reduce((s,mk)=>s+cellTot(cellOf(code,mk)),0), budget-stock-committed); // Balance Cost = Tender Cost − Stock − Issue PO
+    row.push(mMonths.reduce((s,mk)=>s+cellTot(cellOf(code,mk)),0), cbOf(code).balance); // Balance Cost = Tender Cost − Stock − Issue PO
     rows.push(row);
     lineCount[dataStart+ri] = maxLines;
   });
   const dataEnd = rows.length - 1;
   const sumOf = (fn) => mCodes.reduce((s,c)=>s+fn(c),0);
-  const totalArr = ["","TOTAL", sumOf(budgetOf), sumOf(takeoffOf), "-", sumOf(stockOf), sumOf(committedOf), sumOf(c=>budgetOf(c)-stockOf(c)-committedOf(c)-plannedOf(c))];
+  const totalArr = ["","TOTAL", sumOf(budgetOf), sumOf(takeoffOf), "-", sumOf(stockOf), sumOf(committedOf), sumOf(c=>cbOf(c).pending)];
   // แถว TOTAL: รวมยอดทั้งเดือนเป็นตัวเลขเดียว (ไม่แยกจ่าย/รอเข้า/แผน)
   mMonths.forEach(mk => totalArr.push(sumOf(c=>cellTot(cellOf(c,mk)))));   // ตัวเลข (เดิมเป็นข้อความ "12,345.00" / "-")
-  totalArr.push(mCodes.reduce((s,c)=> s + mMonths.reduce((ss,mk)=>ss+cellTot(cellOf(c,mk)),0), 0), sumOf(c=>budgetOf(c)-stockOf(c)-committedOf(c))); // Balance Cost = Tender − Stock − Issue PO
+  totalArr.push(mCodes.reduce((s,c)=> s + mMonths.reduce((ss,mk)=>ss+cellTot(cellOf(c,mk)),0), 0), sumOf(c=>cbOf(c).balance)); // Balance Cost = Tender − Stock − Issue PO
   rows.push(totalArr);
   const totalRow = rows.length - 1;
   lineCount[totalRow] = 1;
@@ -696,15 +695,12 @@ function addAccountingMatrixSheet(wb, { project, poEntries, incomingPlan=[], ten
   const accounts = exportAccountList(extraItems, hiddenSafeForPO(hiddenAccounts, poEntries), poEntries, incomingPlan);
   const combined = buildCombinedBudget(tenderCosts, additions);
   const plansArr = Array.isArray(incomingPlan) ? incomingPlan : [];
-  const committedByCode = {}, stockByCode = {}, plannedByCode = {}, actual = {}, incoming = {}, payplan = {};
+  const actual = {}, incoming = {}, payplan = {};
   const bump = (obj, code, mk, amt) => { if (!mk || !amt) return; (obj[code]=obj[code]||{}); obj[code][mk]=(obj[code][mk]||0)+amt; };
   plansArr.forEach(pl => poItems(pl).forEach(it => {
-    plannedByCode[it.code] = (plannedByCode[it.code]||0) + (parseFloat(it.amount)||0);
     (it.rounds||[]).forEach(r => { const a=parseFloat(r.planAmount)||0; if(a>0) bump(incoming, it.code, (r.planDate||pl.date||"").slice(0,7), a); });
   }));
   poEntries.forEach(p => { poItems(p).forEach(it => {
-    committedByCode[it.code] = (committedByCode[it.code]||0)+(parseFloat(it.amount)||0);
-    stockByCode[it.code] = (stockByCode[it.code]||0)+(parseFloat(it.store)||0);
     (it.rounds||[]).forEach(r => {
       if (roundReceived(r)) bump(actual, it.code, r.actualDate.slice(0,7), parseFloat(r.actualAmount)||0);
       else { const a=parseFloat(r.actualAmount)||parseFloat(r.planAmount)||0; if(a>0) bump(incoming, it.code, (r.actualDate||r.planDate||p.date||"").slice(0,7), a); }
@@ -714,12 +710,12 @@ function addAccountingMatrixSheet(wb, { project, poEntries, incomingPlan=[], ten
   const mgM = [...new Set([...monthsOf(incoming), ...monthsOf(actual)])].sort();
   const payM = monthsOf(payplan);
   const rowsData = accounts.map(a => {
-    const budget = parseFloat(combined[a.code])||0, committed = committedByCode[a.code]||0, stock = stockByCode[a.code]||0, planned = plannedByCode[a.code]||0;
+    const { budget, committed, stock, planned, balance } = codeBalance(a.code, { budget: combined[a.code], poEntries, plans: plansArr });   // core ปัดสตางค์แล้ว
     const mgRow = mgM.map(mk => { const av=actual[a.code]?.[mk]||0, pv=incoming[a.code]?.[mk]||0; return { eff: av+pv, real: pv===0, hasRecv: av>0 }; }); // รวมรับจริง+ยังไม่เข้า (ไม่ให้ตกหล่นเมื่อเดือนเดียวมีทั้งคู่) · เขียว=รับครบ, เหลือง=รับบางส่วน, แดง=ยังไม่เข้า
     const pyRow = payM.map(mk => payplan[a.code]?.[mk]||0);
-    return { a, budget, committed, stock, planned, balPO:budget-stock-committed,
+    return { a, budget, committed, stock, planned, balPO: balance,
       mgRow, pyRow, mgTot:mgRow.reduce((s,c)=>s+c.eff,0), pyTot:pyRow.reduce((s,x)=>s+x,0) };
-  }).filter(r => r.budget||r.committed||r.stock||r.mgTot||r.pyTot);
+  }).filter(r => acctRowShown(r));   // กติกาบัญชีกลาง (core): งบ · PO · Stock · แผน ไม่เป็น 0 หลังปัดสตางค์
   if (!rowsData.length) return;
   const header = ["Acc. Code","Acc. Name",`Tender Cost (รวมเผื่อ ${WASTE_LBL})`,"Stock","Issue PO","Balance PO",
     ...mgM.map(mk=>`${monthShortLabel(mk)} (เข้า)`), "รวมเข้า",
@@ -886,7 +882,8 @@ function exportAccountingExcel(project, tenderCosts, additions, poEntries, extra
   const theme = { main:"10B981", dark:"047857" };
   const rate = exportRate(project); const U = rate > 0;   // U = ใส่คอลัมน์ USD ไหม
   const combinedBudget = buildCombinedBudget(tenderCosts, additions);
-  const accounts = exportAccountList(extraItems, hiddenSafeForPO(hiddenAccounts, poEntries), poEntries);
+  const plansArr = Array.isArray(incomingPlan) ? incomingPlan : [];
+  const accounts = exportAccountList(extraItems, hiddenSafeForPO(hiddenAccounts, poEntries), poEntries, plansArr);
 
   // Sheet 1 — Budget vs Committed vs Variance per Acc. Code
   const rows1 = [[`สรุปงบประมาณ — ${project.name}`], [`พื้นที่ ${project.area||"-"} ft²  ·  แผง ${project.panels||"-"}  ·  Export: ${new Date().toLocaleDateString("th-TH")}`], []];
@@ -897,12 +894,11 @@ function exportAccountingExcel(project, tenderCosts, additions, poEntries, extra
   let gB=0, gC=0;
   const rowGroups1 = [];
   accounts.forEach(a => {
-    const budget    = parseFloat(combinedBudget[a.code]) || 0;
-    const committed = poEntries.reduce((s,p)=>s+poAmountForCode(p,a.code),0);
-    if (Math.abs(budget)<0.005 && committed<=0) return;   // งบติดลบ (งานเพิ่มหักจนติดลบ) ยังเป็นแถว ไม่งั้น TOTAL ไม่ตรงหน้าบัญชี
-    const variance = budget - committed;
+    const cb = codeBalance(a.code, { budget: combinedBudget[a.code], poEntries, plans: plansArr });   // ปัดสตางค์แล้ว
+    if (!acctRowShown(cb)) return;   // กติกาบัญชีกลาง (core) · งบติดลบก็เป็นแถว ไม่งั้น TOTAL ไม่ตรงหน้าบัญชี
+    const { budget, committed, variance } = cb;   // ส่วนต่าง = งบ − PO ปัดสตางค์แล้ว (core)
     const pctUsed  = budget>0 ? committed/budget : "—";   // ไม่มีงบ → ไม่มี % (เดิมใส่ 9.99 = 999% ดูเหมือนเกินงบ 10 เท่า)
-    const status   = committed>0 && budget<=0 ? "ไม่มีงบ" : committed>budget && budget>0 ? "เกินงบ" : committed>0 ? "OK" : budget>0 ? "ยังไม่ PO" : "-";
+    const status   = committed>0 && budget<=0 ? "ไม่มีงบ" : isOverBudget(budget, committed) ? "เกินงบ" : committed>0 ? "OK" : budget>0 ? "ยังไม่ PO" : "-";
     rows1.push(U
       ? [xCode(a.code), a.name, a.group, budget, toUsd(budget,rate), committed, toUsd(committed,rate), variance, pctUsed, status]
       : [xCode(a.code), a.name, a.group, budget, committed, variance, pctUsed, status]);
@@ -975,7 +971,8 @@ function exportAccountingExcel(project, tenderCosts, additions, poEntries, extra
     const codes = accounts.filter(a=>a.group===g).map(a=>a.code);
     const b  = codes.reduce((s,c)=>s+(parseFloat(combinedBudget[c])||0),0);
     const c2 = poEntries.reduce((s,p)=>s+poItems(p).filter(it=>codes.includes(it.code)).reduce((s2,it)=>s2+(parseFloat(it.amount)||0),0),0);
-    if (Math.abs(b)<0.005 && c2<=0) return;
+    const gs = codes.map(c => codeBalance(c, { poEntries, plans: plansArr }));   // Stock / แผน ของทั้งกลุ่ม
+    if (!acctRowShown({ budget: b, committed: c2, stock: gs.reduce((s,x)=>s+x.stock,0), planned: gs.reduce((s,x)=>s+x.planned,0) })) return;   // กติกาบัญชีกลาง (core)
     rows3.push(U ? [g,b,toUsd(b,rate),c2,toUsd(c2,rate),b-c2,b>0?c2/b:0] : [g,b,c2,b-c2,b>0?c2/b:0]);
     g3B += b; g3C += c2;
   });

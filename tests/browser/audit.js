@@ -64,9 +64,27 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       await page.goto(url); if (enter) await page.getByText(P.name, { exact: true }).first().click(); await page.waitForTimeout(400);
       const text = (sel, dflt = "") => page.locator(sel).first().innerText({ timeout: 1500 }).catch(() => dflt);
       const card = async (label) => numOf(await page.locator(".stat-card", { hasText: label }).first().locator(".stat-val").innerText({ timeout: 1500 }).catch(() => ""));
-      const sheets = async () => { await page.evaluate(() => { window.__SHEETS.length = 0; window.__WS = []; }); await page.locator("button", { hasText: /Export/ }).first().click(); await page.waitForTimeout(600); await moneyCells(page); return page.evaluate(() => window.__SHEETS); };
+      const sheets = async () => { await page.evaluate(() => { window.__SHEETS.length = 0; window.__WS = []; }); await page.locator("button", { hasText: /Export/ }).first().click(); await page.waitForTimeout(600); await moneyCells(page); const fN = await formulaCells(page), s = await page.evaluate(() => window.__SHEETS); s.formulaN = fN; return s; };
       // ทุกช่องที่จัดรูปแบบเป็นเงิน (ทุกชีต) ต้องเป็นตัวเลขจริง ปัดสตางค์แล้ว ไม่เป็น -0 และใช้รูปแบบชุดเดียวที่ผู้ใช้เลือก
       // (ศูนย์แสดง "-" ด้วยรูปแบบ ไม่ใช่พิมพ์ "-") · หัวคอลัมน์เงินต้องไม่ใช่จำนวน/ชิ้น/% — กันคอลัมน์นับจำนวนหลุดไปโดนรูปแบบเงิน
+      // ทุกช่องที่มีสูตร: ค่าที่เก็บไว้ต้องเท่ากับผลที่ Excel จะคำนวณใหม่ตอนเปิดไฟล์ (รวมสูตรข้ามชีต เช่นการ์ด "งานเพิ่ม" = TOTAL ของชีตงบประมาณ)
+      // ไม่งั้นแอปพรีวิว (เห็นค่าที่เก็บ) กับ Excel (เห็นผลสูตร) แสดงคนละเลข · ช่องข้อความในการบวกของ Excel = #VALUE!
+      const formulaCells = async (pg) => { const r = await pg.evaluate(() => {
+        const byName = Object.fromEntries((window.__WS || []).filter(w => w.__name).map(w => [w.__name, w])), bad = []; let n = 0;
+        const col = (L) => [...L].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1, REF = "(?:'([^']+)'!)?([A-Z]{1,3})(\\d+)";
+        (window.__WS || []).forEach(ws => Object.entries(ws).forEach(([k, cell]) => {
+          if (!cell || typeof cell.f !== "string") return; n++;
+          const get = (sh, c, row) => { if (sh && !byName[sh]) { bad.push(String(ws["0,0"]?.v || "").slice(0, 20) + " [" + k + "] =" + cell.f + ": ไม่พบชีต " + sh); return undefined; } return (sh ? byName[sh] : ws)?.[`${c},${row - 1}`]?.v; };
+          let e = cell.f.replace(new RegExp("SUM\\(" + REF + ":([A-Z]{1,3})(\\d+)\\)", "g"), (_, sh, L1, r1, L2, r2) => { let t = 0;
+            for (let c = col(L1); c <= col(L2); c++) for (let rr = +r1; rr <= +r2; rr++) { const v = get(sh, c, rr); if (typeof v === "number") t += v; }
+            return "(" + t + ")"; });
+          e = e.replace(new RegExp(REF, "g"), (_, sh, L, row) => { const v = get(sh, col(L), +row); return v === undefined ? "(0)" : typeof v === "number" ? "(" + v + ")" : "(NaN)"; });
+          let want; try { want = Function("ROUND", "return (" + e + ")")((x, d) => Math.round(x * 10 ** d) / 10 ** d); } catch (x) { want = NaN; }
+          const v = cell.v, where = String(ws["0,0"]?.v || "").slice(0, 20) + " [" + k + "] =" + cell.f;
+          if (!(typeof v === "number" && Math.abs(v - want) <= 0.005)) bad.push(where + ": เก็บ " + v + " แต่ Excel จะได้ " + want);
+        }));
+        return { n, bad };
+      }); ok("Excel: ค่าในช่องสูตร = ผลที่ Excel คำนวณ (รวมการ์ดที่ชี้ไปชีตอื่น)", !r.bad.length, r.bad.slice(0, 4).join(" · ")); return r.n; };
       const moneyCells = async (pg) => { const r = await pg.evaluate(() => {
         const THB = '"฿"#,##0.00;("฿"#,##0.00);"-"', USD = '"$"#,##0.00;("$"#,##0.00);"-"', ALLOWED = [THB, USD, "#,##0", "0.0%"], bad = []; let n = 0;
         (window.__WS || []).forEach(ws => {
@@ -90,14 +108,23 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       area = name; ok("ไม่มี error ในหน้า", !errors.length, errors.join(" | ")); await page.close();
     };
     const poCodes = [...new Set(P.po.flatMap(p => p.items.map(it => it.code)))];
+    // ชุดรหัสที่ขึ้นเป็นแถว ต้องเท่ากับที่ oracle คิดจากกฎ (ทุกหน้า/ทุกชีตใช้กติกาเดียว ยอดรวมจึงตรงกัน)
+    const bodyCodes = (s, head = "Acc. Code") => { const h = (s || []).findIndex(x => x[0] === head), t = (s || []).findIndex((x, i) => i > h && x.includes("TOTAL"));
+      return h < 0 || t < 0 ? ["(ไม่พบหัวตาราง/TOTAL)"] : s.slice(h + 1, t).filter(x => x[0] !== "" || x[1] !== "").map(x => (P.extra.find(e => e.code === x[0] || (x[0] === "(เพิ่มเอง)" && e.name === x[1])) || {}).code || String(x[0])); };
+    const sameSet = (label, got, exp) => { const a = [...got].map(String).sort(), b = [...exp].map(String).sort(); ok(label, a.length === b.length && a.every((x, i) => x === b[i]), { เกิน: a.filter(x => !b.includes(x)), ขาด: b.filter(x => !a.includes(x)) }); };
 
     await visit("QS", "qs", async ({ page, text, card, sheets }) => {
-      await sheets();   // Excel QS (สรุป / งบประมาณ / รายเดือน) — ตรวจช่องเงินทุกช่อง
+      const qsh = await sheets();   // Excel QS (สรุป / งบประมาณ / รายเดือน) — ตรวจช่องเงินทุกช่อง
+      ok("Excel QS: มีช่องสูตรให้ตรวจ (การ์ดสรุปชี้ TOTAL ชีตอื่น)", qsh.formulaN > 0, "ไม่พบช่องสูตรเลย — ตรวจสูตรผ่านลอย ๆ");   // ไฟล์บัญชี/จัดซื้อไม่มีสูตร จึงบังคับเฉพาะ QS
+      const QB = qsh.find(x => String(x[0][0]).startsWith("งบประมาณ")) || [], QM = qsh.find(x => String(x[0][0]).startsWith("รายการเพิ่มรายเดือน")) || [], qt = QB.find(x => x[1] === "TOTAL") || [];
+      sameSet("Excel QS งบประมาณ: รหัสที่ขึ้นแถว", bodyCodes(QB), O.qsRows); sameSet("Excel QS รายเดือน (สรุป): รหัสที่ขึ้นแถว", bodyCodes(QM), O.qsRows);
+      ok("Excel QS งบประมาณ TOTAL: ราคาเดิม / เผื่อ 3% / งานเพิ่ม / รวม", near(qt[3], O.qs.base) && near(qt[4], O.qs.waste) && near(qt[5], O.qs.add) && near(qt[6], O.qs.base + O.qs.waste + O.qs.add), qt.slice(3, 7));
       eq1("ราคาเดิมรวม", await card("ราคาเดิมรวม"), O.qs.base); eq1("เผื่อเศษ 3%", await card("เผื่อเศษ/สูญเสีย"), O.qs.waste); eq1("งานเพิ่มรวม", await card("งานเพิ่ม"), O.qs.add);
       eq1("รวมทั้งหมด = ราคาเดิม + 3% + งานเพิ่ม", await card("รวมทั้งหมด"), O.qs.base + O.qs.waste + O.qs.add);
       const ms = O.months.slice().sort(); if (!ms.length) return;
       await page.getByText("รายการเพิ่มรายเดือน").click(); await page.waitForTimeout(350);
-      await sheets();   // ปุ่มแรกในแท็บนี้ = "Export เดือนนี้"
+      const msh = await sheets();   // ปุ่มแรกในแท็บนี้ = "Export เดือนนี้"
+      const last0 = ms[ms.length - 1]; sameSet(`Excel QS เดือน ${last0}: รหัสที่ขึ้นแถว`, bodyCodes(msh.find(x => String(x[0][0]).startsWith("เพิ่มรายเดือน"))), O.qsMonthRows(last0));
       const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), last = ms[ms.length - 1], bf = O.qs.base + O.qs.waste + ms.slice(0, -1).reduce((a, m) => a + sumM(m), 0);
       eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
       const ft = decimals(await text(".mscroll tfoot")); eq("รายเดือน แถวรวม: ยอดก่อนหน้า", ft[0], bf, 0.02); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
@@ -146,18 +173,23 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       eq1("ครบกำหนดเดือนนี้ (รวมค้าง)", await due("this"), O.dueNow); eq1("เตรียมเดือนหน้า", await due("next"), O.dueNext);
       ok("ไม่ขึ้น 'เลยกำหนด' กับของที่ยังไม่รับ", !/เลยกำหนด/.test(await text("[data-pay-panel]")) || O.lines.some(l => l.status === "late"));
       eq("ชิปหมวดเกินงบ", numOf(await text("[data-attention=over-budget] b", "0")), O.overCodes.length, 0);
+      if (O.acctGroups.length) sameSet("กราฟตามกลุ่ม: กลุ่มที่ขึ้นกราฟ", JSON.parse(await page.locator("[data-bars]").first().getAttribute("data-bars").catch(() => "[]")).map(d => d.group), O.acctGroups);
       const tog = page.locator("[data-pay-panel] button", { hasText: /ดูว่าต้องจ่ายใคร/ });
       if (await tog.count()) { await tog.click(); await page.waitForTimeout(200);
         const secs = await page.locator("[data-pay-sec]").evaluateAll(e => Object.fromEntries(e.map(x => [x.dataset.paySec, parseFloat(x.dataset.secTotal)])));
         eq("รายการต้องจ่ายตาม Supplier เดือนนี้ = การ์ด", secs.now ?? 0, O.dueNow, 0.02); eq("รายการต้องจ่ายตาม Supplier เดือนหน้า = การ์ด", secs.next ?? 0, O.dueNext, 0.02); await tog.click().catch(() => {}); }
       await page.locator("[data-acc-show=all]").click().catch(() => {}); await page.waitForTimeout(200);
       const rows = Object.fromEntries((await page.locator("[data-acc-table] tbody tr[data-acc-row]").evaluateAll(t => t.map(r => [r.dataset.accRow, [3, 4, 5].map(i => r.cells[i].innerText)]))));
+      sameSet("จอบัญชี ตาราง Acc. Code: รหัสที่ขึ้นแถว", Object.keys(rows), O.rows.map(r => r.code));
       for (const r of O.rows) { const v = (rows[r.code] || []).map(t => t.trim().startsWith("—") ? 0 : numOf(t)); ok(`แถว ${r.code}: งบ / PO / ส่วนต่าง`, v.length === 3 && near(v[0], r.budget) && near(v[1], r.committed) && near(v[2], r2(r.budget - r.committed)), { v, r }); }
       const f = decimals(await text("[data-acc-table] tfoot")); ok("ท้ายตาราง งบ / PO / ส่วนต่าง", near(f[0], O.budgetTotal) && near(f[1], O.committed) && near(f[2], O.budgetTotal - O.committed), f);
       await page.locator(".seg-tab", { hasText: "ตารางรวมเดือน" }).click(); await page.waitForTimeout(300);
       const mf = (await page.locator("tfoot").last().locator("td").allInnerTexts()).map(t => { const m = t.replace(/ /g, " ").split("\n")[0].match(/\(?-?[\d,]+\.\d\d\)?/); return m ? toNum(m[0]) : 0; });
       const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];
       ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
+      sameSet("จอบัญชี ตารางรวมเดือน: รหัสที่ขึ้นแถว", await page.locator("tr[data-mx-row]").evaluateAll(t => t.map(r => r.dataset.mxRow)), O.rows.map(r => r.code));
+      { const mx = await page.locator("tr[data-mx-row]").evaluateAll(t => t.map(r => r.dataset.mxRow + ": " + r.innerText.replace(/\s+/g, " ")).filter(x => /\(0\.00\)|-0\.00\b/.test(x)));   // เศษทศนิยมต้องไม่ขึ้นเป็นยอดติดลบ 0.00
+        ok("จอบัญชี ตารางรวมเดือน: ไม่มี (0.00) / -0.00 จากเศษทศนิยม", !mx.length, mx.slice(0, 3)); }
 
       area = "Excel บัญชี"; const sh = await sheets(), sheet = (title) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(`มีชีต ${title}`, !!s); return s || []; }, val = (v) => typeof v === "number" && isFinite(v) ? v : NaN;   // ช่องเงินต้องเป็นตัวเลข: "-" / "" / null / undefined / NaN → NaN → near() ไม่ผ่าน
       const nameOf = (c) => (P.extra.find(e => e.code === c) || {}).name, rowOf = (s, c) => s.find(x => x[0] === c || (nameOf(c) && x[1] === nameOf(c))), total = (s) => s.find(x => x[1] === "TOTAL") || [];
@@ -169,7 +201,9 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
         ok(`ของเข้ารายเดือน ${r.code}: Tender / % Take off (พิมพ์เอง) / Issue PO / Balance Cost`, im && near(im[2], r.budget) && (pct.length ? near(im[4], pct.reduce((a, v) => a + v, 0) / 100, 1e-9) : im[4] === "-") && near(im[6], r.committed) && near(im[im.length - 1], left), im && [im[2], im[4], im[6], im[im.length - 1]]);
         ok(`ตารางรวมเดือน ${r.code}: Tender − Stock − Issue PO = Balance PO`, mx && near(val(mx[2]), r.budget) && near(val(mx[3]), O.stockOf(r.code)) && near(val(mx[4]), r.committed) && near(val(mx[5]), left), mx && mx.slice(0, 6));
       }
-      const G = sheet("สรุปตามกลุ่ม"), gt = G.find(x => x[0] === "TOTAL") || []; eq("สรุปตามกลุ่ม TOTAL งบ", gt[1], O.budgetTotal); eq("สรุปตามกลุ่ม TOTAL PO", gt[2], O.committed);
+      for (const [nm, s] of [["สรุปงบประมาณ", S], ["ของเข้ารายเดือน", IM], ["ตารางรวมเดือน", MX]]) sameSet(`Excel ${nm}: รหัสที่ขึ้นแถว`, bodyCodes(s), O.rows.map(r => r.code));
+      const G = sheet("สรุปตามกลุ่ม"), gt = G.find(x => x[0] === "TOTAL") || [];
+      sameSet("Excel สรุปตามกลุ่ม: กลุ่มที่ขึ้นแถว", G.slice(G.findIndex(x => x[0] === "Group") + 1, G.findIndex(x => x[0] === "TOTAL")).map(x => x[0]).filter(Boolean), O.acctGroups); eq("สรุปตามกลุ่ม TOTAL งบ", gt[1], O.budgetTotal); eq("สรุปตามกลุ่ม TOTAL PO", gt[2], O.committed);
       eq("Summary TOTAL งบ", total(S)[3], O.budgetTotal); eq("Summary TOTAL PO", total(S)[4], O.committed); eq("ของเข้ารายเดือน TOTAL งบ", total(IM)[2], O.budgetTotal); eq("ของเข้ารายเดือน TOTAL PO", total(IM)[6], O.committed);
       const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));
       eq("PO Entries: จำนวนแถว", PE.length, O.itemCount, 0); eq("PO Entries: ยอดรวม", PE.reduce((a, r) => a + r[6], 0), O.committed);
@@ -187,7 +221,10 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
     if (P.usdRate) {
       KV["tcs-projects"] = [{ ...KV["tcs-projects"][0], usdRate: P.usdRate }];
       for (const role of ["qs", "procurement", "accounting"]) await visit(`Excel USD ${role}`, role, async ({ page, sheets }) => {
-        await sheets();
+        const ush = await sheets();
+        // USD ของแถว TOTAL = บาท TOTAL ÷ อัตรา (ไม่ใช่ผลรวม USD ที่ปัดทีละแถว) · สองคอลัมน์ท้ายของ TOTAL คือ บาท แล้ว USD
+        if (role === "qs") for (const nm of ["งบประมาณ", "รายการเพิ่มรายเดือน"]) { const t = ((ush.find(x => String(x[0][0]).startsWith(nm)) || []).find(x => x[1] === "TOTAL") || []).filter(v => v !== "" && v != null), th = t[t.length - 2], us = t[t.length - 1];
+          ok(`Excel QS ${nm} TOTAL: USD = บาท ÷ อัตรา (แถวเดียวกัน)`, typeof th === "number" && typeof us === "number" && Math.abs(us - Math.round(th / parseFloat(P.usdRate) * 100) / 100) < 0.005, t); }
         const usd = await page.evaluate(() => (window.__WS || []).reduce((n, ws) => n + Object.values(ws).filter(c => String(c?.s?.numFmt || "").startsWith('"$"')).length, 0));
         ok("มีช่อง $ ให้ตรวจ", usd > 0, "ไม่พบช่องรูปแบบ USD เลย");
       });

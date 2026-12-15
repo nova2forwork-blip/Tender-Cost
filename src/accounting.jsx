@@ -1,7 +1,7 @@
 // Tender Cost — แผนกบัญชี (ต้องจ่าย, ภาพรวมงบ, ตารางรวมเดือน)
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ACCOUNTS, GROUPS, GRP_COLORS, codeText, ORPHAN_NAME, PO_STATUS, STATUS_CLR, T, WASTE_LBL, buildCombinedBudget, exportAccountList, fmt, fmt0, fmtDate, fmtK, hiddenSafeForPO, monthShortLabel, paymentStatus, poBilledAmount, poItems, poPaidAmount, poPayLines, poStatusLabel, poTotal, roundReceived, t, todayStr } from "./core.jsx";
+import { ACCOUNTS, GROUPS, GRP_COLORS, codeText, ORPHAN_NAME, PO_STATUS, STATUS_CLR, T, WASTE_LBL, buildCombinedBudget, exportAccountList, fmt, fmt0, fmtDate, fmtK, hiddenSafeForPO, monthShortLabel, paymentStatus, poBilledAmount, poItems, poPaidAmount, poPayLines, poStatusLabel, poTotal, roundReceived, t, todayStr, acctRowShown, isOverBudget, codeBalance } from "./core.jsx";
 import { BottomNav, CurrencyControl, Ico, SearchInput, Shell, StatCard, effRate, usdLine, useIsPhone } from "./ui.jsx";
 
 // ─── Accounting: ตารางรวมรายเดือน (ต้นทุน + Incoming/Received + Payment + PO) ────
@@ -27,7 +27,6 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
     const ro = new ResizeObserver(set); ro.observe(tr); ro.observe(tb);
     return () => ro.disconnect();
   });
-  const committedByCode = {}, stockByCode = {}, plannedByCode = {};
   const payplan = {};
   const bump = (obj, code, mk, amt) => { if (!mk || !amt) return; (obj[code] = obj[code] || {}); obj[code][mk] = (obj[code][mk] || 0) + amt; };
   const today = todayStr();
@@ -37,10 +36,8 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
   const mBucket = (code, mk) => { const c = (mCell[code] = mCell[code] || {}); return (c[mk] = c[mk] || { rec:0, po:0, poLate:false, plan:0, planLate:false }); };
   // แผนของเข้า = อ็อบเจ็กต์รูปเดียวกับ PO → บัคเก็ตตามวันแผนรับของแต่ละงวด
   // (ไม่มีวันแผนก็ใช้วันในฟอร์ม) รวมยอดที่วางแผนไว้ต่อ Acc code ต่อเดือน
-  // (plannedByCode = ยอดแผนรวมต่อ Acc code — แผนแสดงในกลุ่มเดือน "ของเข้า" ไม่หักใน Balance PO)
   (Array.isArray(incomingPlan) ? incomingPlan : []).forEach(pl => {
     poItems(pl).forEach(it => {
-      plannedByCode[it.code] = (plannedByCode[it.code] || 0) + (parseFloat(it.amount) || 0);
       (it.rounds || []).forEach(r => {
         const amt = parseFloat(r.planAmount) || 0;
         if (amt > 0) { const cc = mBucket(it.code, (r.planDate || pl.date || "").slice(0, 7)); cc.plan += amt; if (lateOf(r)) cc.planLate = true; }
@@ -50,8 +47,6 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
   poEntries.forEach(p => {
     poItems(p).forEach(it => {
       const code = it.code;
-      committedByCode[code] = (committedByCode[code] || 0) + (parseFloat(it.amount) || 0);
-      stockByCode[code] = (stockByCode[code] || 0) + (parseFloat(it.store) || 0);
       (it.rounds || []).forEach(r => {
         if (roundReceived(r)) {
           const cc = mBucket(code, r.actualDate.slice(0, 7)); cc.rec += parseFloat(r.actualAmount) || 0; // รับแล้ว (เขียว)
@@ -72,17 +67,14 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
   const money = (n) => !n ? "-" : (n < 0 ? `(${fmt(Math.abs(n))})` : fmt(n));
 
   const rows = accounts.map(a => {
-    const budget = parseFloat(combined[a.code]) || 0;
-    const committed = committedByCode[a.code] || 0;                     // Total PO (สั่งแล้ว)
-    const stock = stockByCode[a.code] || 0;
-    const planned = plannedByCode[a.code] || 0;                         // ยอดที่วางแผนจะเข้า (ยังไม่เป็น PO)
-    const balPO = budget - stock - committed;                           // Balance PO = Tender Cost − Stock − Issue PO
+    // งบ · PO · Stock · แผน · Balance PO จาก codeBalance (core) ปัดสตางค์แล้ว: 1,000.30 − (100.10 + 900.20) = 0 ไม่ใช่ "(0.00)"
+    const { budget, committed, stock, planned, balance: balPO } = codeBalance(a.code, { budget: combined[a.code], poEntries, plans: incomingPlan });   // Balance PO = Tender Cost − Stock − Issue PO
     const mgRow = mgM.map(mk => mCell[a.code]?.[mk] || { rec:0, po:0, poLate:false, plan:0, planLate:false });
     const pyRow = payM.map(mk => payplan[a.code]?.[mk] || 0);
     const mgTot = mgRow.reduce((s, c) => s + cellTot(c), 0);
     const pyTot = pyRow.reduce((s, x) => s + x, 0);
     return { a, budget, committed, balPO, stock, planned, mgRow, pyRow, mgTot, pyTot };
-  }).filter(r => r.budget || r.committed || r.stock || r.mgTot || r.pyTot);
+  }).filter(r => acctRowShown(r));   // กติกาบัญชีกลาง (core): งบ · PO · Stock · แผน ไม่เป็น 0 หลังปัดสตางค์ — ตรงกับ Excel
 
   // ── ค้นหา + เรียงลำดับตามหัวคอลัมน์ ──────────────────────────────────────────
   const aQ = aSearch.trim().toLowerCase();
@@ -185,7 +177,7 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
           </thead>
           <tbody>
             {shownRows.map(r => (
-              <tr key={r.a.code}>
+              <tr key={r.a.code} data-mx-row={r.a.code}>
                 <td style={{ ...cell, ...stickyBody0, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{codeText(r.a.code)}</td>
                 <td style={{ ...cell, ...stickyBody1 }}>{r.a.name}</td>
                 {numCell(r.budget, bCost)}
@@ -267,28 +259,21 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
   // รวม "งานเพิ่ม" (standalone extra) เข้าไปในกราฟตามกลุ่มด้วย ไม่งั้นยอดในกราฟ
   // จะไม่ตรงกับการ์ดสรุป (ที่นับ topLevelCodes รวม extra) — และเคารพบัญชีที่ซ่อนไว้
   const chartGroups = [...new Set([...GROUPS, ...extraItems.filter(e=>!e.parentCode).map(e=>e.group||"Other")])];
-  const groupData = chartGroups.map((g,i)=>{
-    const codes=[
-      ...ACCOUNTS.filter(a=>a.group===g && !effHidden.includes(a.code)).map(a=>a.code),
-      ...extraItems.filter(e=>!e.parentCode && (e.group||"Other")===g).map(e=>e.code),
-    ];
-    const committed = poEntries.reduce((s,p)=>s+poItems(p).filter(it=>codes.includes(it.code)).reduce((s2,it)=>s2+(parseFloat(it.amount)||0),0),0);
-    return {group:g,budget:codes.reduce((s,c)=>s+(parseFloat(combinedBudget[c])||0),0),committed,color:GRP_COLORS[i%GRP_COLORS.length]};
-  }).filter(g=>g.budget>0||g.committed>0);
-
   // รวมบัญชีมาตรฐาน + "งานเพิ่ม" (standalone extra ที่ไม่ใช่รายการย่อย) ให้ยอดรวม
-  // หน้าบัญชีตรงกับหน้า QS/ภาพรวม ที่นับ topLevelCodes เหมือนกัน
-  const acctRows = exportAccountList(extraItems, effHidden, poEntries).map(a => a.orphan ? { ...a, name: t(ORPHAN_NAME, "(code no longer in the list)") } : a);
+  // หน้าบัญชีตรงกับหน้า QS/ภาพรวม ที่นับ topLevelCodes เหมือนกัน · ส่งแผนด้วย: รหัสที่มีแต่แผนก็เป็นแถว (ตรงกับ Excel)
+  const acctRows = exportAccountList(extraItems, effHidden, poEntries, incomingPlan).map(a => a.orphan ? { ...a, name: t(ORPHAN_NAME, "(code no longer in the list)") } : a);
+  const balOf = Object.fromEntries(acctRows.map(a => [a.code, codeBalance(a.code, { budget: combinedBudget[a.code], poEntries, plans: incomingPlan })]));   // ปัดสตางค์แล้ว
+  const groupData = [...new Set([...chartGroups, ...acctRows.map(a => a.group || "Other")])].map(g => {
+    const bs = acctRows.filter(a => (a.group || "Other") === g).map(a => balOf[a.code]), tot = (k) => bs.reduce((s, x) => s + x[k], 0);
+    return { group: g, budget: tot("budget"), committed: tot("committed"), stock: tot("stock"), planned: tot("planned") };
+  }).filter(acctRowShown).map((g, i) => ({ ...g, color: GRP_COLORS[i % GRP_COLORS.length] }));
   const accountData = acctRows.map(a=>{
-    const budget=parseFloat(combinedBudget[a.code])||0;
-    // Every PO line item booked to this Account Code, whether the PO is
-    // single-code or split across several — pos.length still counts POs (a
-    // PO with two lines on the same code only counts once).
-    const items = poEntries.flatMap(p=>poItems(p).filter(it=>it.code===a.code));
+    // งบ / PO จาก codeBalance (core) ปัดสตางค์แล้ว: ส่วนต่าง 1,000.30 − (100.10 + 900.20) = 0 ไม่ใช่ "-0.00"
+    // PO หลายบรรทัดในรหัสเดียวกันนับยอดทุกบรรทัด แต่นับจำนวน PO ใบเดียว
+    const { budget, committed } = balOf[a.code];
     const poCount = new Set(poEntries.filter(p=>poItems(p).some(it=>it.code===a.code)).map(p=>p.id)).size;
-    const committed = items.reduce((s,it)=>s+(parseFloat(it.amount)||0),0);
-    return {...a,budget,committed,pos:{length:poCount},over:committed>budget&&budget>0};
-  }).filter(a=>Math.abs(a.budget)>=0.005||a.pos.length>0);   // งบติดลบก็เป็นแถว ไม่งั้นท้ายตารางไม่ตรงการ์ดงบประมาณ
+    return {...a,budget,committed,pos:{length:poCount},over:isOverBudget(budget,committed)};   // เทียบหลังปัดสตางค์ (เศษ 1,000.3000000000001 ไม่ใช่เกินงบ)
+  }).filter(a=>acctRowShown(balOf[a.code]));   // กติกาบัญชีกลาง (core): งบ · PO · Stock · แผน ไม่เป็น 0 หลังปัดสตางค์ (PO 0 บาทไม่เป็นแถว)   // งบติดลบก็เป็นแถว ไม่งั้นท้ายตารางไม่ตรงการ์ดงบประมาณ
   const pctUsedOf = (a) => a.budget>0 ? (a.committed/a.budget*100) : (a.committed>0 ? 999 : 0);
 
   const handleSort = (key) => {
@@ -542,14 +527,14 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
             })()}
 
 
-            <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:16}}>
+            <div style={{display:"grid",gridTemplateColumns:isPhone?"1fr":"2fr 1fr",gap:16}}>
               <div style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,padding:22}}>
                 <p style={{margin:"0 0 16px",fontSize:13,color:T.textPrimary,fontWeight:600}}>{t("Budget vs Committed ตาม Group","Budget vs Committed by Group")}</p>
                 {groupData.length===0
                   ? <div style={{textAlign:"center",padding:"40px 0",color:T.textMuted,fontSize:13}}>{t("QS ยังไม่ได้ลง Tender Cost","QS has not entered Tender Cost")}</div>
                   : <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={groupData} margin={{left:0,right:0,top:4,bottom:44}}>
-                        <XAxis dataKey="group" tick={{fill:T.textMuted,fontSize:11}} angle={-30} textAnchor="end" interval={0}/>
+                      <BarChart data={groupData} margin={{left:0,right:0,top:4,bottom:isPhone?56:44}}>
+                        <XAxis dataKey="group" tick={{fill:T.textMuted,fontSize:11}} angle={isPhone?-45:-30} textAnchor="end" interval={0}/>
                         <YAxis tick={{fill:T.textMuted,fontSize:11}} tickFormatter={fmtK} width={60}/>
                         <Tooltip content={<CT/>}/>
                         <Bar dataKey="budget" name="Budget" fill={T.blue} radius={[5,5,0,0]}/>
@@ -581,7 +566,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
                 <button role="tab" data-acc-show="focus" aria-selected={accMode==="focus"} className={`seg-tab${accMode==="focus"?" on":""}`} onClick={()=>setAccShow("focus")}>{t("ต้องดู","Needs a look")} <span style={{fontWeight:500,color:T.textMuted}}>{lookCount}</span></button>
                 <button role="tab" data-acc-show="all" aria-selected={accMode==="all"} className={`seg-tab${accMode==="all"?" on":""}`} onClick={()=>setAccShow("all")}>{t("ทั้งหมด","All")} <span style={{fontWeight:500,color:T.textMuted}}>{accountData.length}</span></button>
               </div>
-              <span style={{fontSize:12,color:T.textMuted}}>{accMode==="focus" ? t("เกินงบ · ใช้ไป 80% ขึ้นไป · มี PO แต่ไม่มีงบ — เรียงจากใช้งบมากสุด","Over · 80%+ used · PO without budget — most used first") : t("ทุกหมวดที่มีงบหรือมี PO","Every code with budget or PO")}</span>
+              <span style={{fontSize:12,color:T.textMuted}}>{accMode==="focus" ? t("เกินงบ · ใช้ไป 80% ขึ้นไป · มี PO แต่ไม่มีงบ — เรียงจากใช้งบมากสุด","Over · 80%+ used · PO without budget — most used first") : t("ทุกหมวดที่มีงบ PO Stock หรือแผน","Every code with budget, PO, stock or plan")}</span>
             </div>
             <div className="hscroll"><table style={{width:"100%",minWidth:680,borderCollapse:"collapse",fontSize:13}}>
               <thead>
