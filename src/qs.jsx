@@ -1,7 +1,7 @@
 // Tender Cost — แผนก QS (ราคาเดิม + รายการเพิ่มรายเดือน)
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ACCOUNTS, GROUPS, T, UnsavedGuard, WASTE_LBL, _LANG, buildCombinedBudget, codeText, extraCodeError, historyEntry, renameProjectCode, fmt, fmt0, fmtK, fmtZ, hiddenSafeForPO, inThai, leaveIfDirty, monthAddValue, monthShortLabel, t, todayStr, uiAlert, uiConfirm, uid, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, T, UnsavedGuard, WASTE_LBL, _LANG, buildCombinedBudget, codeText, extraCodeError, historyEntry, renameProjectCode, fmt, fmt0, fmtK, fmtZ, hiddenSafeForPO, inThai, leaveIfDirty, monthAddValue, monthRowBreakdown, qsRowShown, qsMonthRowShown, monthShortLabel, t, todayStr, uiAlert, uiConfirm, uid, wasteOf, withWaste } from "./core.jsx";
 import { exportQSMonthExcel } from "./excel.js";
 import { BottomNav, CurrencyControl, GroupFilter, Ico, MoneyInput, SearchInput, Shell, StatCard, effRate, evalMoney, usdLine, useIsPhone } from "./ui.jsx";
 
@@ -181,7 +181,7 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
   const usdRate = effRate(project);  // อัตราแลกเปลี่ยน บาท/USD (0 = ปิดแสดง $)
   const [draft,  setDraft]  = useState({...tenderCosts});
   const [filter, setFilter] = useState([]);   // อาเรย์หมวดที่เลือก (ว่าง = ทุกหมวด) — เลือกได้หลายหมวด
-  const [hideEmpty, setHideEmpty] = useState(false);   // ซ่อนแถวที่ไม่มีค่า (ราคาเดิม = 0)
+  const [hideEmpty, setHideEmpty] = useState(false);   // ซ่อนแถวที่ไม่มีค่า: กติกา QS กลาง qsRowShown (ราคาเดิม · งานเพิ่ม · งบรวม)
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState(null);   // "code" | "group" | "name" | "value" | null
   const [sortDir, setSortDir] = useState(1);       // 1 = asc, -1 = desc
@@ -284,8 +284,6 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
     if (sortKey === key) setSortDir(d => -d);
     else { setSortKey(key); setSortDir(1); }
   };
-  const hiddenEmptyCount = hideEmpty ? filtered.length - filtered.filter(a => effectiveValue(a) !== 0).length : 0;
-
   // ── Monthly additions rolled up per Acc. Code (read-only on the Baseline tab) ──
   // Additions are entered on the "Monthly additions" tab; the monthly Save rolls a
   // code's sub-items and per-item columns into its plain `code` key each month, so
@@ -295,10 +293,14 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
   const rowAddTotal = (row) => Object.keys(additions).reduce((s,m)=> m.startsWith("$") ? s : s + monthAddValue(additions, m, row.code), 0);
   const rowGrand    = (row) => withWaste(effectiveValue(row)) + rowAddTotal(row);   // ราคาเดิม + เผื่อเศษ + งานเพิ่ม = งบจริง
   const addAll      = allRows.reduce((s,r)=> s + rowAddTotal(r), 0);   // งานเพิ่มรวมทุก Code ทุกเดือน
+  // "เฉพาะที่มีค่า" = กติกาเดียวกับ Excel QS (core): ราคาเดิม · งานเพิ่มเดือนใดเดือนหนึ่ง · งบรวม ไม่เป็น 0 หลังปัดสตางค์
+  // (เดิมดูแค่ราคาเดิม → รหัสที่มีแต่งานเพิ่มหายจากจอ แต่ท้ายตารางยังนับ แถวที่เห็นรวมกันไม่เท่าท้ายตาราง)
+  const addMonths   = Object.keys(additions).filter(m => !m.startsWith("$"));
+  const hasValue    = (a) => qsRowShown({ baseline: effectiveValue(a), budget: rowGrand(a), monthAdds: addMonths.map(m => monthAddValue(additions, m, a.code)) });
+  const hiddenEmptyCount = hideEmpty ? filtered.filter(a => !hasValue(a)).length : 0;
 
   const displayRows = (() => {
-    // ซ่อนแถวที่ไม่มีค่า = ราคาเดิม (รวมรายการย่อย) เป็น 0
-    const baseRows = hideEmpty ? filtered.filter(a => effectiveValue(a) !== 0) : filtered;
+    const baseRows = hideEmpty ? filtered.filter(hasValue) : filtered;
     if (!sortKey) return baseRows;
     const arr = [...baseRows];
     arr.sort((a, b) => {
@@ -378,7 +380,7 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
       <div style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,padding:"14px 18px",marginBottom:16,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <SearchInput value={search} onChange={setSearch} placeholder={t("ค้นหา Account Code / ชื่อ...","Search Account Code / name...")} width={240}/>
         <button onClick={()=>setHideEmpty(v=>!v)}
-          title={t("ซ่อน/แสดงแถวที่ไม่มีค่า (ราคาเดิม = 0)","Hide/show empty rows (baseline = 0)")}
+          data-hide-empty="baseline" title={t("ซ่อน/แสดงรหัสที่ไม่มีราคาเดิม งานเพิ่ม และงบรวม","Hide/show codes with no baseline, additions or total budget")}
           style={{flexShrink:0,display:"flex",alignItems:"center",gap:6,padding:"6px 12px",borderRadius:8,fontSize:11,fontWeight:600,cursor:"pointer",
             border:`1.5px solid ${hideEmpty?T.blue:T.cardBorder}`,background:hideEmpty?T.blue:T.card,color:hideEmpty?"#fff":T.textSecondary,whiteSpace:"nowrap"}}>
           {hideEmpty ? `✓ ${t("เฉพาะที่มีค่า","With value only")}${hiddenEmptyCount?` (${t("ซ่อน","hidden")} ${hiddenEmptyCount})`:""}` : t("เฉพาะที่มีค่า","With value only")}
@@ -485,7 +487,7 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
               const rowVal = effectiveValue(a);
               return (
                 <Fragment key={a.code}>
-                  <tr onClick={()=>hasKids && setCollapsed(c=>({...c,[a.code]:!c[a.code]}))}
+                  <tr data-qs-row={a.code} data-group={a.group} onClick={()=>hasKids && setCollapsed(c=>({...c,[a.code]:!c[a.code]}))}
                       style={{background:i%2===0?T.card:"#fafbfd",borderBottom:(hasKids&&!isCollapsed)||subFor===a.code?"none":"1px solid #f1f5f9",cursor:hasKids?"pointer":"default"}}>
                     <td style={{padding:"10px 16px",color:a.isExtra?T.amber:T.blue,fontVariantNumeric:"tabular-nums",fontSize:13,fontWeight:500,whiteSpace:"nowrap"}}>
                       {hasKids && (
@@ -523,7 +525,7 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
                       )}
                     </td>
                     <td style={{padding:"10px 16px"}}>
-                      {(i===0 || displayRows[i-1]?.group!==a.group) && <span style={{background:T.blueLight,color:T.blue,fontSize:12,padding:"2px 9px",borderRadius:6,fontWeight:600}}>{a.group}</span>}
+                      {(i===0 || displayRows[i-1]?.group!==a.group) && <span data-group-chip style={{background:T.blueLight,color:T.blue,fontSize:12,padding:"2px 9px",borderRadius:6,fontWeight:600}}>{a.group}</span>}
                     </td>
                     <td style={{padding:"10px 16px",color:T.textPrimary}}>
                       {a.name}
@@ -708,7 +710,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   });
   const [newMonth, setNewMonth] = useState("");
   const [filter, setFilter] = useState([]);   // อาเรย์หมวดที่เลือก (ว่าง = ทุกหมวด) — เลือกได้หลายหมวด
-  const [hideEmpty, setHideEmpty] = useState(false);   // ซ่อนแถวที่ไม่มีค่า (รวมสะสม = 0)
+  const [hideEmpty, setHideEmpty] = useState(false);   // ซ่อนแถวที่ไม่มีค่า: กติกา QS รายเดือนกลาง qsMonthRowShown (ตัวเดียวกับ Export เดือนนี้)
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState(null);   // "code" | "group" | "name" | "before" | "add" | "cum" | null
   const [sortDir, setSortDir] = useState(1);
@@ -875,14 +877,17 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   // sorting can order rows by the same "ยอดก่อนหน้า / เพิ่มเดือนนี้ / รวมสะสม" values shown.
   const cumBeforeOf = (r) => months.filter(m=>m<month).reduce((s,m)=>s+rowMonthValue(r.code, m),0) + withWaste(tenderCosts[r.code]);
   const cumOf = (r) => cumBeforeOf(r) + rowMonthValue(r.code, month, draftAdd);
+  // "เฉพาะที่มีค่า" ของเดือนที่เลือก = กติกาเดียวกับ Excel "Export เดือนนี้" (core): ราคาเดิม · รวมสะสม · ยอดที่พิมพ์เดือนนี้ (รวม + รายคอลัมน์)
+  //   ยอดเดือนนี้แตกด้วย monthRowBreakdown (core) ตัวเดียวกับ Excel: ยอดรวมที่บันทึก · รายคอลัมน์ · "อื่น ๆ" + ยอดที่แถวนี้แสดงอยู่ (รวมรายการย่อย)
+  const hasValue = (r) => { const b = monthRowBreakdown({ [month]: draftAdd }, month, r.code, columns);
+    return qsMonthRowShown({ baseline: tenderCosts[r.code], cumulative: cumOf(r), monthValues: [rowMonthValue(r.code, month, draftAdd), b.total, ...b.vals, b.other] }); };
 
   const handleSort = (key) => {
     if (sortKey === key) setSortDir(d => -d);
     else { setSortKey(key); setSortDir(1); }
   };
   const displayRows = (() => {
-    // ซ่อนแถวที่ไม่มีค่า = รวมสะสมของเดือนนี้เป็น 0 (ทั้งยอดยกมาและเพิ่มเดือนนี้ว่าง)
-    const base = hideEmpty ? filtered.filter(r => cumOf(r) !== 0) : filtered;
+    const base = hideEmpty ? filtered.filter(hasValue) : filtered;
     if (!sortKey) return base;
     const arr = [...base];
     arr.sort((a, b) => {
@@ -898,7 +903,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
     });
     return arr;
   })();
-  const hiddenEmptyCount = hideEmpty ? filtered.length - filtered.filter(r => cumOf(r) !== 0).length : 0;
+  const hiddenEmptyCount = hideEmpty ? filtered.filter(r => !hasValue(r)).length : 0;   // คิดใหม่ทุกครั้งที่เปลี่ยนเดือน
 
   // สลับเดือน — ถ้ามีค่าที่พิมพ์ค้างยังไม่บันทึก ถามก่อน (เดิมสลับแล้วค่าหายเงียบ ๆ)
   const goMonth = (m) => {
@@ -1324,7 +1329,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
             const add = monthTotalLive(m);
             const exists = months.includes(m); // เดือนที่มีจริง (ไม่ใช่ default เปล่า) ถึงลบได้
             return (
-              <div key={m} onClick={()=>goMonth(m)} ref={active?activeChipRef:null}
+              <div key={m} data-month={m} onClick={()=>goMonth(m)} ref={active?activeChipRef:null}
                 style={{position:"relative",flexShrink:0,textAlign:"left",padding:"10px 36px 10px 16px",borderRadius:12,border:`1.5px solid ${active?T.blue:T.cardBorder}`,
                   background:active?T.blue:T.card,cursor:"pointer",minWidth:140,transition:"all 0.15s"}}>
                 <div style={{fontSize:15,fontWeight:750,color:active?"#fff":T.textPrimary,marginBottom:3,letterSpacing:0.2}}>{monthShortLabel(m)}</div>
@@ -1362,7 +1367,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
       <div style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,padding:"14px 18px",marginBottom:16,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <SearchInput value={search} onChange={setSearch} placeholder={t("ค้นหา Account Code / ชื่อ...","Search Account Code / name...")} width={220}/>
         <button onClick={()=>setHideEmpty(v=>!v)}
-          title={t("ซ่อน/แสดงแถวที่ไม่มีค่า (รวมสะสม = 0)","Hide/show empty rows (total = 0)")}
+          data-hide-empty="monthly" title={t("ซ่อน/แสดงรหัสที่ไม่มีราคาเดิม ยอดสะสม และยอดที่พิมพ์เดือนนี้","Hide/show codes with no baseline, running total or amount typed this month")}
           style={{flexShrink:0,display:"flex",alignItems:"center",gap:6,padding:"6px 12px",borderRadius:8,fontSize:11,fontWeight:600,cursor:"pointer",
             border:`1.5px solid ${hideEmpty?T.blue:T.cardBorder}`,background:hideEmpty?T.blue:T.card,color:hideEmpty?"#fff":T.textSecondary,whiteSpace:"nowrap"}}>
           {hideEmpty ? `✓ ${t("เฉพาะที่มีค่า","With value only")}${hiddenEmptyCount?` (${t("ซ่อน","hidden")} ${hiddenEmptyCount})`:""}` : t("เฉพาะที่มีค่า","With value only")}
@@ -1575,7 +1580,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
               const rowBg = i % 2 === 0 ? T.card : "#fafbfd";
               return (
                 <Fragment key={r.code}>
-                  <tr onClick={()=>hasKids && setRowCollapsed(c=>({...c,[r.code]:!c[r.code]}))}
+                  <tr data-qsm-row={r.code} data-group={r.group} onClick={()=>hasKids && setRowCollapsed(c=>({...c,[r.code]:!c[r.code]}))}
                       style={{background:i%2===0?T.card:"#fafbfd",borderBottom:(hasKids&&!isCollapsed)||subFor===r.code?"none":"1px solid #f1f5f9",cursor:hasKids?"pointer":"default"}}>
                     <td style={{padding:"10px 16px",color:T.blue,fontVariantNumeric:"tabular-nums",fontSize:13,fontWeight:500, ...qsFrz(0,rowBg)}}>
                       {hasKids && (
@@ -1587,7 +1592,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                       {r.isExtra ? codeText(r.code) : r.code}
                     </td>
                     <td style={{padding:"10px 16px", ...qsFrz(1,rowBg)}}>
-                      {(i===0 || displayRows[i-1]?.group!==r.group) && <span style={{background:T.blueLight,color:T.blue,fontSize:12,padding:"2px 9px",borderRadius:6,fontWeight:600}}>{r.group}</span>}
+                      {(i===0 || displayRows[i-1]?.group!==r.group) && <span data-group-chip style={{background:T.blueLight,color:T.blue,fontSize:12,padding:"2px 9px",borderRadius:6,fontWeight:600}}>{r.group}</span>}
                     </td>
                     <td style={{padding:"10px 16px",color:T.textPrimary, ...qsFrz(2,rowBg)}}>
                       {r.name}

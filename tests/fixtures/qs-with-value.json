@@ -1,0 +1,19 @@
+{
+  "name": "Fixed: QS with-value toggle",
+  "usdRate": "36.5",
+  "tenders": { "$saved": true, "511010": 100000, "511020": 0, "511045": 0, "511055": 0 },
+  "additions": {
+    "2026-09": { "$saved": true, "511020": 0.1, "511045": 1000.3, "511055": -5000 },
+    "2026-10": { "$saved": true, "511020": 0.2, "511350": 5000, "511353": -5000 },
+    "2026-11": { "$saved": true, "511020": -0.3 },
+    "2026-12": { "$saved": true, "511045": 200 },
+    "2027-01": { "$saved": true, "$columns": [ { "id": "c1", "name": "Zone A" }, { "id": "c2", "name": "Zone B" } ],
+                 "511025": 0, "511025:c1": 100, "511025:c2": -100, "511045": 50, "511045:c1": 50 }
+  },
+  "extra": [], "hidden": [], "plans": [],
+  "po": [
+    { "id": "QW1", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-QW1" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "w1", "code": "511010", "amount": "50000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "50000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}

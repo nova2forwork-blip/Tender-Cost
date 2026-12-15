@@ -114,6 +114,13 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
     const sameSet = (label, got, exp) => { const a = [...got].map(String).sort(), b = [...exp].map(String).sort(); ok(label, a.length === b.length && a.every((x, i) => x === b[i]), { เกิน: a.filter(x => !b.includes(x)), ขาด: b.filter(x => !a.includes(x)) }); };
 
     await visit("QS", "qs", async ({ page, text, card, sheets }) => {
+      const withValue = async (label, kind, rowAttr, exp, pool = O.qsCodes) => {   // ปุ่ม "เฉพาะที่มีค่า" (ผู้ใช้ยืนยัน 2026-12-15): ชุดรหัสต้องตรงกติกา Excel QS ทั้งสองทาง
+        const rows = await page.locator(`tr[${rowAttr}]`).evaluateAll((t, a) => t.map(r => [r.getAttribute(a), r.dataset.group, (r.querySelector("[data-group-chip]") || {}).textContent || ""]), rowAttr);
+        sameSet(`${label}: รหัสที่ขึ้น`, rows.map(r => r[0]), exp);
+        eq(`${label}: ตัวนับ (ซ่อน N)`, +((clean(await page.locator(`[data-hide-empty=${kind}]`).innerText()).match(/ซ่อน (\d+)/) || [0, 0])[1]), pool.length - exp.length, 0);
+        const bad = rows.filter((r, i) => r[2] !== (i === 0 || rows[i - 1][1] !== r[1] ? r[1] : ""));   // หัวกลุ่ม = แถวแรกของช่วงกลุ่ม ชื่อตรงกลุ่มของแถว · ไม่มีหัวกลุ่มลอยไม่มีแถว
+        ok(`${label}: หัวกลุ่มอยู่ที่แถวแรกของแต่ละช่วงกลุ่มเท่านั้น`, rows.length === 0 ? !(await page.locator("[data-group-chip]").count()) : !bad.length, bad.slice(0, 4));
+      };
       const qsh = await sheets();   // Excel QS (สรุป / งบประมาณ / รายเดือน) — ตรวจช่องเงินทุกช่อง
       ok("Excel QS: มีช่องสูตรให้ตรวจ (การ์ดสรุปชี้ TOTAL ชีตอื่น)", qsh.formulaN > 0, "ไม่พบช่องสูตรเลย — ตรวจสูตรผ่านลอย ๆ");   // ไฟล์บัญชี/จัดซื้อไม่มีสูตร จึงบังคับเฉพาะ QS
       const QB = qsh.find(x => String(x[0][0]).startsWith("งบประมาณ")) || [], QM = qsh.find(x => String(x[0][0]).startsWith("รายการเพิ่มรายเดือน")) || [], qt = QB.find(x => x[1] === "TOTAL") || [];
@@ -121,6 +128,14 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       ok("Excel QS งบประมาณ TOTAL: ราคาเดิม / เผื่อ 3% / งานเพิ่ม / รวม", near(qt[3], O.qs.base) && near(qt[4], O.qs.waste) && near(qt[5], O.qs.add) && near(qt[6], O.qs.base + O.qs.waste + O.qs.add), qt.slice(3, 7));
       eq1("ราคาเดิมรวม", await card("ราคาเดิมรวม"), O.qs.base); eq1("เผื่อเศษ 3%", await card("เผื่อเศษ/สูญเสีย"), O.qs.waste); eq1("งานเพิ่มรวม", await card("งานเพิ่ม"), O.qs.add);
       eq1("รวมทั้งหมด = ราคาเดิม + 3% + งานเพิ่ม", await card("รวมทั้งหมด"), O.qs.base + O.qs.waste + O.qs.add);
+      await page.locator("[data-hide-empty=baseline]").click(); await page.waitForTimeout(250);
+      await withValue("ปุ่มเฉพาะที่มีค่า (ราคาเดิม)", "baseline", "data-qs-row", O.qsRows);
+      const hid = O.qsCodes.find(c => /^\d+$/.test(c) && !O.qsRows.includes(c));   // ค้นหารหัสที่ถูกซ่อน: (ซ่อน N) นับเฉพาะรหัสที่ตรงคำค้น
+      if (hid) { const box = page.getByPlaceholder(/ค้นหา Account Code/).first(), pool = O.qsCodes.filter(c => String(c).includes(hid));
+        await box.fill(hid); await page.waitForTimeout(250);
+        await withValue(`ปุ่มเฉพาะที่มีค่า + ค้นหา ${hid}`, "baseline", "data-qs-row", pool.filter(c => O.qsRows.includes(c)), pool);
+        await box.fill(""); await page.waitForTimeout(200); }
+      await page.locator("[data-hide-empty=baseline]").click(); await page.waitForTimeout(200);
       const ms = O.months.slice().sort(); if (!ms.length) return;
       await page.getByText("รายการเพิ่มรายเดือน").click(); await page.waitForTimeout(350);
       const msh = await sheets();   // ปุ่มแรกในแท็บนี้ = "Export เดือนนี้"
@@ -129,6 +144,9 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
       const ft = decimals(await text(".mscroll tfoot")), fb = (await page.locator(".mscroll tfoot tr").first().locator("td").allInnerTexts().catch(() => []))[1];   // ช่องยอดก่อนหน้าโดยตรง: ยอด 0 แสดง "-" ไม่มีทศนิยม (อ่านทศนิยมตัวแรกของแถวจะไปได้ยอดสะสมแทน)
       ok("รายเดือน แถวรวม: ยอดก่อนหน้า", fb != null && (/^[-–—]/.test(clean(fb)) && !/\d/.test(clean(fb).split("$")[0]) ? near(0, bf, 0.02) : near(decimals(fb)[0], bf, 0.02)), `หน้าจอ ${clean(fb)} · ควรเป็น ${bf}`); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
+      await page.locator("[data-hide-empty=monthly]").click(); await page.waitForTimeout(250);
+      for (const m of [...ms].reverse()) { await page.locator(`[data-month='${m}']`).first().click(); await page.waitForTimeout(300);
+        await withValue(`ปุ่มเฉพาะที่มีค่า (รายเดือน ${m})`, "monthly", "data-qsm-row", O.qsMonthRows(m)); }
     });
 
     await visit("จัดซื้อ", "procurement", async ({ page, text, card, sheets }) => {
