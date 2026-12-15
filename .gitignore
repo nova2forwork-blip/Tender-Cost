@@ -2,3 +2,9 @@ node_modules/
 dist/
 .env.local
 .env
+# ข้อมูลจริงของโครงการ (repo นี้เป็น public)
+db_*.json
+real_*.json
+*.xlsx
+*.csv
+.review.diff

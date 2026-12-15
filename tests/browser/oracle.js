@@ -1,0 +1,65 @@
+// เครื่องคิดเลขอิสระ: เขียนจากกฎธุรกิจ ห้ามคัดลอกหรือ import สูตรจาก src/ (ถ้าลอกมา จะผิดตามกันและจับอะไรไม่ได้)
+const r2 = (x) => Math.round(x * 100) / 100, cents = (x) => Math.round(x * 100);
+const num = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+const pad = (n) => String(n).padStart(2, "0"), ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); return ymd(new Date(y, m - 1, d + n)); };
+const today = () => ymd(new Date());
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+
+function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidden = [], po = [], plans = [] }) {
+  const TODAY = today(), THIS_M = TODAY.slice(0, 7), [ty, tm] = THIS_M.split("-").map(Number), NEXT_M = tm === 12 ? `${ty + 1}-01` : `${ty}-${pad(tm + 1)}`;
+  const months = Object.keys(additions).filter(m => !m.startsWith("$")), itemsOf = (p) => p.items || [];
+  // งบ
+  const waste = (c) => r2(num(tenders[c]) * 0.03), addOf = (c) => sum(months, m => num((additions[m] || {})[c]));
+  const budgetOf = (c) => r2(num(tenders[c]) + waste(c) + addOf(c));
+  const poCodes = new Set(po.flatMap(p => itemsOf(p).map(it => it.code)).filter(Boolean)), std = accounts.map(a => a.code);
+  const effHidden = hidden.filter(c => !poCodes.has(c)), topExtras = extra.filter(e => !e.parentCode).map(e => e.code);
+  const topCodes = [...std.filter(c => !effHidden.includes(c)), ...topExtras], qsCodes = [...std.filter(c => !hidden.includes(c)), ...topExtras];
+  const byCode = (list, field) => (c) => r2(sum(list, p => sum(itemsOf(p).filter(it => it.code === c), it => num(it[field]))));
+  const committedOf = byCode(po, "amount"), stockOf = byCode(po, "store"), plannedOf = byCode(plans, "amount");
+  const orphanCodes = [...poCodes].filter(c => !topCodes.includes(c));
+  const poTotal = (p) => r2(sum(itemsOf(p), it => num(it.amount)));
+  const budgetTotal = r2(sum(topCodes, budgetOf)), committed = r2(sum(po, poTotal)), stockTotal = r2(sum(po, p => sum(itemsOf(p), it => num(it.store))));
+  // งวดรับของ / จ่ายเงิน
+  const term = (p) => p.paymentType === "cash" ? 0 : (isNaN(parseInt(p.creditDays, 10)) ? 30 : parseInt(p.creditDays, 10));
+  const received = (r) => !!r.actualDate && r.actualDate <= TODAY && num(r.actualAmount) > 0;
+  const roundPaid = (p, r) => p.status === "Paid" || (received(r) && addDays(r.actualDate, term(p)) <= TODAY);
+  const itemRecv = (it) => sum((it.rounds || []).filter(received), r => num(r.actualAmount));
+  const firstDate = (a) => a.filter(Boolean).sort()[0] || "";
+  const payLines = (p) => {
+    const out = [], due = (d) => d ? addDays(d, term(p)) : "";
+    const add = (idx, it, amount, rec, paid, date, short = false) => out.push({ idx, code: it.code, amount, received: rec, paid, paidAmount: paid ? amount : 0, payDate: due(date), short });
+    itemsOf(p).forEach((it, idx) => {
+      const amt = num(it.amount), rs = it.rounds || [], ramt = (r) => num(r.actualAmount) || num(r.planAmount);
+      if (!(amt > 0)) return;
+      if (rs.length && Math.abs(sum(rs, ramt) - amt) <= 0.5) return rs.forEach(r => { if (ramt(r) > 0) add(idx, it, ramt(r), received(r), p.status === "Paid" || roundPaid(p, r), r.actualDate || r.planDate); });
+      if (p.status === "Paid") return add(idx, it, amt, rs.some(received), true, firstDate(rs.map(r => r.actualDate)) || firstDate(rs.map(r => r.planDate)));
+      let left = amt;   // ยอดงวดไม่เท่ายอดสั่ง: แตกเป็นงวดที่รับแล้ว (ไม่เกินยอดสั่ง) + ส่วนที่ยังรอของ
+      rs.filter(received).sort((a, b) => a.actualDate.localeCompare(b.actualDate)).forEach(r => { const a = r2(Math.min(num(r.actualAmount), left)); if (a <= 0.005) return; left -= a; add(idx, it, a, true, roundPaid(p, r), r.actualDate); });
+      left = r2(left); if (left > 0.005) add(idx, it, left, false, false, firstDate(rs.filter(r => !received(r)).map(r => r.actualDate || r.planDate)), rs.some(received));
+    });
+    return out.map(l => ({ ...l, month: l.payDate.slice(0, 7), status: l.paid ? "paid" : (l.received && l.payDate && l.payDate < TODAY ? "late" : "pending") }));
+  };
+  const paidOf = (p) => r2(sum(payLines(p), l => l.paidAmount));
+  const invoicedOf = (p) => ["Invoiced", "Paid"].includes(p.status) ? poTotal(p) : Math.max(r2(sum(itemsOf(p), it => Math.min(itemRecv(it), num(it.amount)))), paidOf(p));
+  // สถานะ
+  const priced = (p) => itemsOf(p).filter(it => num(it.amount) > 0), roundsOf = (p) => itemsOf(p).flatMap(it => it.rounds || []);
+  const covers = (p, f) => priced(p).length > 0 && priced(p).every(it => cents(f(it)) >= cents(num(it.amount)));
+  const isPaid = (p) => (p.status === "Paid" && poTotal(p) > 0) || covers(p, it => sum((it.rounds || []).filter(r => received(r) && roundPaid(p, r)), r => num(r.actualAmount)));
+  const isLate = (p) => !covers(p, itemRecv) && roundsOf(p).some(r => !r.actualDate && r.planDate && r.planDate < TODAY);
+  const stage = (p) => isPaid(p) ? "paid" : covers(p, itemRecv) ? "received" : roundsOf(p).some(received) ? "partial" : "waiting";
+  const lines = po.flatMap(payLines), remain = (l) => Math.max(0, l.amount - l.paidAmount), notInYet = (l) => !l.received && !l.paid && l.payDate && l.payDate < TODAY;
+  return {
+    TODAY, extra, months, waste, addOf, topCodes, qsCodes, orphanCodes, budgetOf, committedOf, stockOf, plannedOf, budgetTotal, committed, stockTotal, poTotal, payLines, lines, stage,
+    paid: r2(sum(po, paidOf)), invoiced: r2(sum(po, invoicedOf)),
+    itemPaid: (p, idx) => r2(sum(payLines(p).filter(l => l.idx === idx), l => l.paidAmount)),
+    qs: { base: r2(sum(qsCodes, c => num(tenders[c]))), waste: r2(sum(qsCodes, waste)), add: r2(sum(qsCodes, addOf)) },
+    stageCount: (s) => po.filter(p => stage(p) === s).length, lateCount: po.filter(isLate).length,
+    dueNow: r2(sum(lines.filter(l => l.month && l.month <= THIS_M && !notInYet(l)), remain)), dueNext: r2(sum(lines.filter(l => l.month === NEXT_M), remain)),
+    overCodes: topCodes.filter(c => budgetOf(c) > 0 && committedOf(c) > budgetOf(c) + 0.005),
+    statusOf: (b, c) => c > 0 && b <= 0 ? "ไม่มีงบ" : c > b && b > 0 ? "เกินงบ" : c > 0 ? "OK" : b > 0 ? "ยังไม่ PO" : "-",
+    rows: [...topCodes, ...orphanCodes].map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })).filter(r => r.budget > 0 || r.committed > 0),
+    itemCount: sum(po, p => itemsOf(p).length),
+  };
+}
+module.exports = { createOracle, r2, addDays, today };

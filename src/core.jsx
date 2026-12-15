@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.018";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.019";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.019", date: "2026-12-15", th: ["จัดซื้อ: กดที่รหัสเพื่อดู \"สรุปรหัส\" — มีกี่ PO, ยอดและ Stock เป็นกี่ % ของ Tender, คงเหลือเท่าไร", "รายละเอียด PO: งวดที่จ่ายแล้วย่อเป็นแถวเดียว กดดินสอเพื่อแก้", "\"ติดตามของเข้า / จ่ายเงิน\" แยกเป็นแท็บของตัวเอง"],
+    en: ["Procurement: tap a code for its summary — number of POs, orders and stock as % of Tender, and what remains", "PO details: paid rounds collapse to one line; tap the pencil to edit", "\"Track incoming / payments\" is now its own tab"] },
   { v: "1.0.018", date: "2026-10-02", th: ["จัดซื้อ: รวมการ์ด Tender Cost เข้ากับการ์ดงบคงเหลือ (เหลือ 3 การ์ด)"],
     en: ["Procurement: Tender Cost card merged into the budget-remaining card (3 cards)"] },
   { v: "1.0.017", date: "2026-10-02", th: ["\"% Take off\" = % ที่จัดซื้อพิมพ์เองในแต่ละ PO รวมกันต่อรหัส (ไม่คำนวณจากยอดเงินแล้ว) — PO เดิมที่ยังไม่ได้พิมพ์ % ให้เข้าไปแก้ PO แล้วกรอก"],
@@ -295,7 +297,7 @@ const addDays = (dateStr, days) => {
   if (!y || !m || !dd) return "";
   const d = new Date(Date.UTC(y, m-1, dd));
   d.setUTCDate(d.getUTCDate()+days);
-  return d.toISOString().slice(0,10);
+  return d.toISOString().slice(0,10);   // eslint-disable-line tc/no-utc-day -- d สร้างด้วย Date.UTC จึงไม่เลื่อนวัน
 };
 
 // ─── Multi-code / multi-batch PO helpers ───────────────────────────────────
@@ -605,7 +607,7 @@ const poStageLabel = (k) => ({
 const isPOLocked = (p) => incomingStatus(p)==="received" && paymentStatus(p)==="paid";
 
 // ─── ตรวจข้อมูล PO ที่น่าสงสัย (เตือนเท่านั้น ไม่บังคับ) ───────────────────────
-// มาจากการตรวจข้อมูลจริง (Barrington B, 28/9/69): PO เลขซ้ำ · ยอดเดียวกันลง 2 รหัส · ปีผิด (2025 แทน 2026) ·
+// มาจากการตรวจข้อมูลจริง (28 ก.ย. 2569): PO เลขซ้ำ · ยอดเดียวกันลง 2 รหัส · ปีผิด (2025 แทน 2026) ·
 // วันเปิด PO ไม่ตรงเดือนในเลข PO · ยอดรับของไม่ครบแต่ไม่มีงวดรอ · ทศนิยมเกิน 2 ตำแหน่ง · ชื่อ Supplier สะกดหลายแบบ
 const normPoNo = (s) => String(s || "").trim().toLowerCase().replace(/[\s.,;:]+$/, "");
 // วรรณยุกต์/สระลอยที่ไม่มีพยัญชนะไทยนำหน้า (เช่น "๋Jame") = พิมพ์ติดมา → ตัดทิ้งตอนเทียบ
@@ -1084,6 +1086,13 @@ const poCodeSet = (poEntries=[]) => { const s = new Set(); (poEntries||[]).forEa
 // หน้าบัญชี/จัดซื้อ: ถ้า QS เผลอซ่อน Acc.Code ที่ยังมี PO อยู่ ต้องไม่ซ่อนในมุมมองเหล่านี้
 // (ไม่งั้นยอด committed/งบของ code นั้นหายจากยอดรวมเงียบ ๆ) — คืนรายการ "ซ่อนได้จริง" คือที่ไม่มี PO
 const hiddenSafeForPO = (hiddenAccounts=[], poEntries=[]) => { const withPO = poCodeSet(poEntries); return (hiddenAccounts||[]).filter(c => !withPO.has(c)); };
+// ยอดคงเหลือของ 1 รหัส — สูตรกลางที่เดียวของทั้งแอป (หน้าจอ/Excel ใหม่ต้องเรียกตัวนี้ ห้ามลบเลขเอง · ESLint: tc/balance-in-core)
+//   balance = "Balance Cost" = Tender Cost − Stock − Issue PO · pending = "Pending PO" = balance − แผน · variance = "ส่วนต่าง" (บัญชี) = Tender Cost − Issue PO
+const codeBalance = (code, { budget = 0, poEntries = [], plans = [] } = {}) => {
+  const sumItems = (list, field) => (list || []).reduce((s, p) => s + poItems(p).filter(it => it.code === code).reduce((a, it) => a + (parseFloat(it[field]) || 0), 0), 0);
+  const b = parseFloat(budget) || 0, stock = sumItems(poEntries, "store"), committed = sumItems(poEntries, "amount"), planned = sumItems(plans, "amount");
+  return { budget: b, stock, committed, planned, variance: b - committed, balance: b - stock - committed, pending: b - stock - committed - planned };
+};
 // ตัวเลขสรุปของโครงการสำหรับการ์ดหน้ารายการโครงการ — สูตรเดียวกับการ์ดสรุปหน้าบัญชี
 // (งบรวม = เฉพาะรหัสระดับบน, ผูกพัน = มูลค่า PO ทั้งหมด, ต้องจ่ายเดือนนี้ = คงเหลือถึงเดือนนี้ รวมค้างจ่าย)
 const projectSummary = ({ tenders = {}, additions = {}, extra = [], hidden = [], po = [] }) => {
@@ -1102,4 +1111,4 @@ const projectSummary = ({ tenders = {}, additions = {}, extra = [], hidden = [],
   return { budget, committed, pct: budget > 0 ? committed / budget * 100 : 0, dueNow, poCount: (po || []).length, late, overCodes };
 };
 
-export { ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, projectSummary };
+export { ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, codeBalance, projectSummary };
