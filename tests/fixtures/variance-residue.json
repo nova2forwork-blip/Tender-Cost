@@ -1,0 +1,22 @@
+{
+  "name": "Fixed: variance residue X-Y-Z",
+  "usdRate": "36.5",
+  "tenders": { "$saved": true, "511010": 0, "511015": 0, "511020": 0 },
+  "additions": {
+    "2026-09": { "$saved": true, "511010": 1000.3, "511015": 500, "511020": 200 }
+  },
+  "extra": [], "hidden": [], "plans": [],
+  "po": [
+    { "id": "VZ", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Gamma", "poNumber": "TEST-VZ" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "z1", "code": "511020", "amount": "0.30", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "0.30", "actualDate": "", "actualAmount": "" } ] },
+                 { "id": "z2", "code": "511020", "amount": "199.90", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "199.90", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "VY", "date": "2026-09-03", "status": "PO Issued", "supplier": { "name": "Beta", "poNumber": "TEST-VY" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "y1", "code": "511015", "amount": "500.10", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-21", "planAmount": "500.10", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "VX", "date": "2026-09-04", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-VX" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "x1", "code": "511010", "amount": "1000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-22", "planAmount": "1000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}
