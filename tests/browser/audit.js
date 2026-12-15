@@ -127,7 +127,8 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       const last0 = ms[ms.length - 1]; sameSet(`Excel QS เดือน ${last0}: รหัสที่ขึ้นแถว`, bodyCodes(msh.find(x => String(x[0][0]).startsWith("เพิ่มรายเดือน"))), O.qsMonthRows(last0));
       const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), last = ms[ms.length - 1], bf = O.qs.base + O.qs.waste + ms.slice(0, -1).reduce((a, m) => a + sumM(m), 0);
       eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
-      const ft = decimals(await text(".mscroll tfoot")); eq("รายเดือน แถวรวม: ยอดก่อนหน้า", ft[0], bf, 0.02); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
+      const ft = decimals(await text(".mscroll tfoot")), fb = (await page.locator(".mscroll tfoot tr").first().locator("td").allInnerTexts().catch(() => []))[1];   // ช่องยอดก่อนหน้าโดยตรง: ยอด 0 แสดง "-" ไม่มีทศนิยม (อ่านทศนิยมตัวแรกของแถวจะไปได้ยอดสะสมแทน)
+      ok("รายเดือน แถวรวม: ยอดก่อนหน้า", fb != null && (/^[-–—]/.test(clean(fb)) && !/\d/.test(clean(fb).split("$")[0]) ? near(0, bf, 0.02) : near(decimals(fb)[0], bf, 0.02)), `หน้าจอ ${clean(fb)} · ควรเป็น ${bf}`); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
     });
 
     await visit("จัดซื้อ", "procurement", async ({ page, text, card, sheets }) => {
@@ -183,6 +184,18 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       sameSet("จอบัญชี ตาราง Acc. Code: รหัสที่ขึ้นแถว", Object.keys(rows), O.rows.map(r => r.code));
       for (const r of O.rows) { const v = (rows[r.code] || []).map(t => t.trim().startsWith("—") ? 0 : numOf(t)); ok(`แถว ${r.code}: งบ / PO / ส่วนต่าง`, v.length === 3 && near(v[0], r.budget) && near(v[1], r.committed) && near(v[2], r2(r.budget - r.committed)), { v, r }); }
       const f = decimals(await text("[data-acc-table] tfoot")); ok("ท้ายตาราง งบ / PO / ส่วนต่าง", near(f[0], O.budgetTotal) && near(f[1], O.committed) && near(f[2], O.budgetTotal - O.committed), f);
+      // ส่วนต่างรวม (ท้ายตาราง + การ์ดผูกพันแล้ว) ตรวจข้อความและสีจริงบนจอ: เศษทศนิยมต้องไม่ขึ้น "-0.00" สีแดง หรือ "เกินงบ ฿0" (ผู้ใช้ขอ 2026-12-15)
+      { const tv = r2(O.budgetTotal - O.committed), cell = page.locator("[data-total-variance]").first(), txt = clean(await cell.innerText({ timeout: 1500 }).catch(() => ""));
+        const red = (await cell.evaluate(e => getComputedStyle(e).color).catch(() => "")) === "rgb(239, 68, 68)";
+        ok("ท้ายตาราง ส่วนต่าง: ไม่ขึ้น -0.00 · สีแดงเฉพาะเมื่อติดลบจริง", txt && !/-0\.00\b/.test(txt) && red === (tv < 0) && near(decimals(txt)[0], tv), { txt, red, tv });
+        const sub = clean(await page.locator(".stat-card", { hasText: "ผูกพันแล้ว" }).first().innerText({ timeout: 1500 }).catch(() => "")), word = tv < 0 ? "เกินงบ" : "คงเหลือ", other = tv < 0 ? "คงเหลือ" : "เกินงบ";
+        if (O.budgetTotal > 0) ok(`การ์ดผูกพันแล้ว: ขึ้น "${word}" ตามส่วนต่างหลังปัดสตางค์`, sub.includes(word + " ฿") && !sub.includes(other + " ฿") && near(numOf(sub.split(word + " ")[1] || ""), Math.round(Math.abs(tv)), 1), { sub, tv }); }
+      // กดหัวคอลัมน์ "ส่วนต่าง" → เรียงน้อยไปมาก (เกินงบมากสุดอยู่บน) ครบทุกแถว
+      if (O.rows.length > 1) { await page.locator("[data-acc-table] thead span", { hasText: "ส่วนต่าง" }).first().click(); await page.waitForTimeout(200);
+        const sv = await page.locator("[data-acc-table] tbody tr[data-acc-row]").evaluateAll(t => t.map(r => [r.dataset.accRow, r.cells[5].innerText]));
+        const vals = sv.map(([, x]) => x.trim().startsWith("—") ? 0 : numOf(x));
+        sameSet("เรียงตามส่วนต่าง: ครบทุกรหัส", sv.map(([c]) => c), O.rows.map(r => r.code));
+        ok("เรียงตามส่วนต่าง: น้อยไปมาก", vals.every((v, i) => i === 0 || vals[i - 1] <= v + 1e-9), sv.slice(0, 6)); }
       await page.locator(".seg-tab", { hasText: "ตารางรวมเดือน" }).click(); await page.waitForTimeout(300);
       const mf = (await page.locator("tfoot").last().locator("td").allInnerTexts()).map(t => { const m = t.replace(/ /g, " ").split("\n")[0].match(/\(?-?[\d,]+\.\d\d\)?/); return m ? toNum(m[0]) : 0; });
       const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];

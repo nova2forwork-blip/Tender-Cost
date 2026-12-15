@@ -1,7 +1,7 @@
 // Tender Cost — แผนกบัญชี (ต้องจ่าย, ภาพรวมงบ, ตารางรวมเดือน)
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ACCOUNTS, GROUPS, GRP_COLORS, codeText, ORPHAN_NAME, PO_STATUS, STATUS_CLR, T, WASTE_LBL, buildCombinedBudget, exportAccountList, fmt, fmt0, fmtDate, fmtK, hiddenSafeForPO, monthShortLabel, paymentStatus, poBilledAmount, poItems, poPaidAmount, poPayLines, poStatusLabel, poTotal, roundReceived, t, todayStr, acctRowShown, isOverBudget, codeBalance } from "./core.jsx";
+import { ACCOUNTS, GROUPS, GRP_COLORS, codeText, ORPHAN_NAME, PO_STATUS, STATUS_CLR, T, WASTE_LBL, buildCombinedBudget, exportAccountList, fmt, fmt0, fmtDate, fmtK, hiddenSafeForPO, monthShortLabel, paymentStatus, poBilledAmount, poItems, poPaidAmount, poPayLines, poStatusLabel, poTotal, roundReceived, t, todayStr, acctRowShown, isOverBudget, budgetVariance, codeBalance } from "./core.jsx";
 import { BottomNav, CurrencyControl, Ico, SearchInput, Shell, StatCard, effRate, usdLine, useIsPhone } from "./ui.jsx";
 
 // ─── Accounting: ตารางรวมรายเดือน (ต้นทุน + Incoming/Received + Payment + PO) ────
@@ -255,6 +255,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
   const paidPOCount   = poEntries.filter(p=>paymentStatus(p)==="paid").length;
   const totalInvoiced = poEntries.reduce((s,p)=>s+poBilledAmount(p),0);   // ของเข้าแล้ว/วางบิล (ดู poBilledAmount)
   const pct           = tenderTotal>0?(totalComm/tenderTotal*100):0;
+  const leftOfBudget  = budgetVariance(tenderTotal, totalComm);   // การ์ด "ผูกพันแล้ว": คงเหลือ / เกินงบ (core ปัดสตางค์)
 
   // รวม "งานเพิ่ม" (standalone extra) เข้าไปในกราฟตามกลุ่มด้วย ไม่งั้นยอดในกราฟ
   // จะไม่ตรงกับการ์ดสรุป (ที่นับ topLevelCodes รวม extra) — และเคารพบัญชีที่ซ่อนไว้
@@ -270,9 +271,9 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
   const accountData = acctRows.map(a=>{
     // งบ / PO จาก codeBalance (core) ปัดสตางค์แล้ว: ส่วนต่าง 1,000.30 − (100.10 + 900.20) = 0 ไม่ใช่ "-0.00"
     // PO หลายบรรทัดในรหัสเดียวกันนับยอดทุกบรรทัด แต่นับจำนวน PO ใบเดียว
-    const { budget, committed } = balOf[a.code];
+    const { budget, committed, variance } = balOf[a.code];
     const poCount = new Set(poEntries.filter(p=>poItems(p).some(it=>it.code===a.code)).map(p=>p.id)).size;
-    return {...a,budget,committed,pos:{length:poCount},over:isOverBudget(budget,committed)};   // เทียบหลังปัดสตางค์ (เศษ 1,000.3000000000001 ไม่ใช่เกินงบ)
+    return {...a,budget,committed,variance,pos:{length:poCount},over:isOverBudget(budget,committed)};   // เทียบหลังปัดสตางค์ (เศษ 1,000.3000000000001 ไม่ใช่เกินงบ)
   }).filter(a=>acctRowShown(balOf[a.code]));   // กติกาบัญชีกลาง (core): งบ · PO · Stock · แผน ไม่เป็น 0 หลังปัดสตางค์ (PO 0 บาทไม่เป็นแถว)   // งบติดลบก็เป็นแถว ไม่งั้นท้ายตารางไม่ตรงการ์ดงบประมาณ
   const pctUsedOf = (a) => a.budget>0 ? (a.committed/a.budget*100) : (a.committed>0 ? 999 : 0);
 
@@ -294,7 +295,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
       else if (sortKey === "name")      { av = a.name; bv = b.name; }
       else if (sortKey === "budget")    { av = a.budget; bv = b.budget; }
       else if (sortKey === "committed") { av = a.committed; bv = b.committed; }
-      else if (sortKey === "variance")  { av = a.budget-a.committed; bv = b.budget-b.committed; }
+      else if (sortKey === "variance")  { av = a.variance; bv = b.variance; }   // ส่วนต่างจาก codeBalance (ปัดสตางค์แล้ว) = เลขในคอลัมน์
       else                              { av = pctUsedOf(a); bv = pctUsedOf(b); }
       if (typeof av === "string") return av.localeCompare(bv) * sortDir;
       return (av - bv) * sortDir;
@@ -505,7 +506,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
             <div className="stat-grid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:16,marginBottom:24}}>
               <StatCard label={t("งบประมาณ (QS)","Budget (QS)")} value={"฿"+fmt0(tenderTotal)} thb={tenderTotal} rate={usdRate} sub={t(`เดิม + เผื่อเศษ ${WASTE_LBL} + เพิ่มรายเดือนทุกเดือน`,`Baseline + ${WASTE_LBL} wastage + all monthly additions`)} color={T.blue} icon="📋" accent={T.blueLight}/>
               <StatCard label={t("ผูกพันแล้ว (PO)","Committed (PO)")} value={"฿"+fmt0(totalComm)} thb={totalComm} rate={usdRate} progress={tenderTotal>0?pct:null}
-                sub={tenderTotal>0 ? `${pct.toFixed(1)}% ${t("ของงบ","of budget")} · ${tenderTotal-totalComm<0 ? t("เกินงบ","over by") : t("คงเหลือ","left")} ฿${fmt0(Math.abs(tenderTotal-totalComm))}` : `${pct.toFixed(1)}% ${t("ของงบ","of budget")}`} color={T.amber} icon="📦" accent={T.amberBg}/>
+                sub={tenderTotal>0 ? `${pct.toFixed(1)}% ${t("ของงบ","of budget")} · ${leftOfBudget<0 ? t("เกินงบ","over by") : t("คงเหลือ","left")} ฿${fmt0(Math.abs(leftOfBudget))}` : `${pct.toFixed(1)}% ${t("ของงบ","of budget")}`} color={T.amber} icon="📦" accent={T.amberBg}/>
               <StatCard label={t("วางบิลแล้ว","Invoiced")} value={"฿"+fmt0(totalInvoiced)} thb={totalInvoiced} rate={usdRate}
                 sub={`${t("นับจากของที่รับแล้ว","from goods received")} · ${t("ค้างจ่าย","unpaid")} ฿${fmt0(Math.max(totalInvoiced-totalPaid,0))}`} color={T.purple} icon="🧾" accent={T.purpleBg}/>
               <StatCard label={t("ชำระแล้ว","Paid")} value={"฿"+fmt0(totalPaid)} thb={totalPaid} rate={usdRate} sub={`${paidPOCount} ${t("รายการ","items")}`} color={T.green} icon="✅" accent={T.greenBg}/>
@@ -593,7 +594,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
                   </td></tr>
                 )}
                 {displayAccountData.map((a,i)=>{
-                  const variance = a.budget - a.committed;
+                  const { variance } = a;
                   // มี PO แต่ไม่มีงบ → ส่วนต่างแสดงเป็นลบเต็มจำนวน (เดิมขึ้นแค่คำว่า "ไม่มีงบ" ทำให้บวกคอลัมน์แล้วไม่เท่าแถวรวม)
                   const noBudget = a.budget<=0 && a.committed>0;
                   return (
@@ -624,9 +625,9 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
                   <td style={{padding:"12px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:T.blue,fontWeight:650,fontSize:14}}>{fmt(accountData.reduce((s,a)=>s+a.budget,0))}{usdLine(accountData.reduce((s,a)=>s+a.budget,0), usdRate)}</td>
                   <td style={{padding:"12px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:T.amber,fontWeight:650,fontSize:14}}>{fmt(accountData.reduce((s,a)=>s+a.committed,0))}{usdLine(accountData.reduce((s,a)=>s+a.committed,0), usdRate)}</td>
                   {(() => {
-                    const totalVariance = accountData.reduce((s,a)=>s+(a.budget-a.committed),0);
+                    const totalVariance = budgetVariance(accountData.reduce((s,a)=>s+a.budget,0), accountData.reduce((s,a)=>s+a.committed,0));   // core: ปัดสตางค์ ไม่ขึ้น "-0.00" สีแดงจากเศษ
                     return (
-                      <td style={{padding:"12px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:totalVariance<0?T.red:T.textSecondary,fontWeight:650,fontSize:14}}>
+                      <td data-total-variance style={{padding:"12px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:totalVariance<0?T.red:T.textSecondary,fontWeight:650,fontSize:14}}>
                         {totalVariance<0?"-":""}{fmt(Math.abs(totalVariance))}
                         {usdLine(Math.abs(totalVariance), usdRate)}
                       </td>
