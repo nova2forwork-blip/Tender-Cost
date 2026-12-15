@@ -58,7 +58,7 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
     dueNow: r2(sum(lines.filter(l => l.month && l.month <= THIS_M && !notInYet(l)), remain)), dueNext: r2(sum(lines.filter(l => l.month === NEXT_M), remain)),
     overCodes: topCodes.filter(c => budgetOf(c) > 0 && committedOf(c) > budgetOf(c) + 0.005),
     statusOf: (b, c) => c > 0 && b <= 0 ? "ไม่มีงบ" : c > b && b > 0 ? "เกินงบ" : c > 0 ? "OK" : b > 0 ? "ยังไม่ PO" : "-",
-    rows: [...topCodes, ...orphanCodes].map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })).filter(r => r.budget > 0 || r.committed > 0),
+    rows: [...topCodes, ...orphanCodes].map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })).filter(r => Math.abs(r.budget) >= 0.005 || r.committed > 0),   // รหัสงบติดลบก็เป็นแถว (ผู้ใช้ยืนยัน 2026-12-15: งบรวม 201,000)
     itemCount: sum(po, p => itemsOf(p).length),
   };
 }

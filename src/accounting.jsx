@@ -288,7 +288,7 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
     const poCount = new Set(poEntries.filter(p=>poItems(p).some(it=>it.code===a.code)).map(p=>p.id)).size;
     const committed = items.reduce((s,it)=>s+(parseFloat(it.amount)||0),0);
     return {...a,budget,committed,pos:{length:poCount},over:committed>budget&&budget>0};
-  }).filter(a=>a.budget>0||a.pos.length>0);
+  }).filter(a=>Math.abs(a.budget)>=0.005||a.pos.length>0);   // งบติดลบก็เป็นแถว ไม่งั้นท้ายตารางไม่ตรงการ์ดงบประมาณ
   const pctUsedOf = (a) => a.budget>0 ? (a.committed/a.budget*100) : (a.committed>0 ? 999 : 0);
 
   const handleSort = (key) => {
@@ -622,8 +622,8 @@ function AccountingView({ project, updateProject, tenderCosts, additions, poEntr
                       <td style={{padding:"10px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:(a.over||noBudget)?T.red:T.amber,fontWeight:(a.over||noBudget)?650:500}}>{a.committed>0?fmt(a.committed):"—"}{a.committed>0&&usdLine(a.committed, usdRate)}</td>
                       <td data-variance title={noBudget ? t("ไม่มีงบ — มี PO แต่รหัสนี้ไม่มีงบ ทั้งยอดนับเป็นส่วนเกิน","No budget — POs on a code with no budget; the whole amount counts as over") : a.over ? t("เกินงบ","Over budget") : (a.budget>0 && a.committed/a.budget>=0.8) ? t(`ใช้ไป ${Math.round(a.committed/a.budget*100)}% ของงบ`,`${Math.round(a.committed/a.budget*100)}% of budget used`) : undefined}
                         style={{padding:"10px 16px",textAlign:"right",fontVariantNumeric:"tabular-nums",color:variance<0?T.red:T.textSecondary,fontWeight:variance<0?650:500}}>
-                        {(a.budget>0||a.committed>0)?`${variance<0?"-":""}${fmt(Math.abs(variance))}`:"—"}
-                        {(a.budget>0||a.committed>0)&&usdLine(Math.abs(variance), usdRate)}
+                        {(a.budget||a.committed>0)?`${variance<0?"-":""}${fmt(Math.abs(variance))}`:"—"}
+                        {(a.budget||a.committed>0)&&usdLine(Math.abs(variance), usdRate)}
                       </td>
                     </tr>
                   );

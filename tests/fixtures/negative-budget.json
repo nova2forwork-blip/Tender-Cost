@@ -1,0 +1,11 @@
+{
+  "name": "Fixed: negative budget",
+  "tenders": { "$saved": true, "511010": 0, "511015": 200000 },
+  "additions": { "2026-09": { "$saved": true, "511010": -5000 } },
+  "extra": [], "hidden": [], "plans": [],
+  "po": [
+    { "id": "NB1", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-NB1" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "i1", "code": "511015", "amount": "60000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "60000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}

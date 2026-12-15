@@ -874,7 +874,7 @@ function exportAccountingExcel(project, tenderCosts, additions, poEntries, extra
   accounts.forEach(a => {
     const budget    = parseFloat(combinedBudget[a.code]) || 0;
     const committed = poEntries.reduce((s,p)=>s+poAmountForCode(p,a.code),0);
-    if (budget<=0 && committed<=0) return;
+    if (Math.abs(budget)<0.005 && committed<=0) return;   // งบติดลบ (งานเพิ่มหักจนติดลบ) ยังเป็นแถว ไม่งั้น TOTAL ไม่ตรงหน้าบัญชี
     const variance = budget - committed;
     const pctUsed  = budget>0 ? committed/budget : "—";   // ไม่มีงบ → ไม่มี % (เดิมใส่ 9.99 = 999% ดูเหมือนเกินงบ 10 เท่า)
     const status   = committed>0 && budget<=0 ? "ไม่มีงบ" : committed>budget && budget>0 ? "เกินงบ" : committed>0 ? "OK" : budget>0 ? "ยังไม่ PO" : "-";
@@ -950,7 +950,7 @@ function exportAccountingExcel(project, tenderCosts, additions, poEntries, extra
     const codes = accounts.filter(a=>a.group===g).map(a=>a.code);
     const b  = codes.reduce((s,c)=>s+(parseFloat(combinedBudget[c])||0),0);
     const c2 = poEntries.reduce((s,p)=>s+poItems(p).filter(it=>codes.includes(it.code)).reduce((s2,it)=>s2+(parseFloat(it.amount)||0),0),0);
-    if (b<=0 && c2<=0) return;
+    if (Math.abs(b)<0.005 && c2<=0) return;
     rows3.push(U ? [g,b,toUsd(b,rate),c2,toUsd(c2,rate),b-c2,b>0?c2/b:0] : [g,b,c2,b-c2,b>0?c2/b:0]);
     g3B += b; g3C += c2;
   });

@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.019";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.020";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.020", date: "2026-12-15", th: ["บัญชี: รหัสที่งบติดลบ (งานเพิ่มหักจนติดลบ) แต่ยังไม่มี PO แสดงในตารางงบรายรหัสและ Excel แล้ว — ยอดงบรวมท้ายตาราง ชีตสรุปงบประมาณ และชีตสรุปตามกลุ่ม ตรงกับการ์ดงบประมาณ"],
+    en: ["Accounting: codes with a negative budget (additions below zero) and no PO now appear in the code table and Excel — budget totals match the budget card"] },
   { v: "1.0.019", date: "2026-12-15", th: ["จัดซื้อ: กดที่รหัสเพื่อดู \"สรุปรหัส\" — มีกี่ PO, ยอดและ Stock เป็นกี่ % ของ Tender, คงเหลือเท่าไร", "รายละเอียด PO: งวดที่จ่ายแล้วย่อเป็นแถวเดียว กดดินสอเพื่อแก้", "\"ติดตามของเข้า / จ่ายเงิน\" แยกเป็นแท็บของตัวเอง"],
     en: ["Procurement: tap a code for its summary — number of POs, orders and stock as % of Tender, and what remains", "PO details: paid rounds collapse to one line; tap the pencil to edit", "\"Track incoming / payments\" is now its own tab"] },
   { v: "1.0.018", date: "2026-10-02", th: ["จัดซื้อ: รวมการ์ด Tender Cost เข้ากับการ์ดงบคงเหลือ (เหลือ 3 การ์ด)"],
