@@ -709,7 +709,7 @@ export default function App() {
         <ProcurementView {...sharedProps} readOnly
           savePO={() => {}} saveIncomingPlan={() => {}} updateProject={() => {}}
           onBack={() => setAcctPeek(false)}
-          deptSwitch={{ label: t("กลับหน้าบัญชี","Back to Accounting"), title: t("กลับไปหน้าบัญชี","Back to the Accounting page"), onClick: () => setAcctPeek(false) }}
+          deptSwitch={{ label: t("กลับหน้าบัญชี","Back to Accounting"), icon: "wallet", title: t("กลับไปหน้าบัญชี","Back to the Accounting page"), onClick: () => setAcctPeek(false) }}
           onExport={() => runExport(() => Promise.resolve(exportProcurementExcel(activeProject, poEntries, incomingPlan, tenderCosts, additions, extraItems, hiddenAccounts)))} />
       )}
       </ErrorBoundary>

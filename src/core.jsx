@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.020";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.021";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.021", date: "2026-12-15", th: ["มือถือ/แท็บเล็ต: ปุ่ม \"ดูจัดซื้อ\" / \"กลับหน้าบัญชี\" และป้ายดูอย่างเดียวบนแถบหัวเหลือแค่ไอคอน — ไม่ทับสถานะ sync และปุ่มผู้ใช้ และเห็นชื่อโครงการ (เดิมภาษาอังกฤษชื่อโครงการหายและปุ่มทับกัน)"],
+    en: ["Phone/tablet: the \"View procurement\" / \"Back to Accounting\" button and the view-only tag in the header are icon-only — no longer covering the sync status and user button, and the project name shows again"] },
   { v: "1.0.020", date: "2026-12-15", th: ["บัญชี: รหัสที่งบติดลบ (งานเพิ่มหักจนติดลบ) แต่ยังไม่มี PO แสดงในตารางงบรายรหัสและ Excel แล้ว — ยอดงบรวมท้ายตาราง ชีตสรุปงบประมาณ และชีตสรุปตามกลุ่ม ตรงกับการ์ดงบประมาณ"],
     en: ["Accounting: codes with a negative budget (additions below zero) and no PO now appear in the code table and Excel — budget totals match the budget card"] },
   { v: "1.0.019", date: "2026-12-15", th: ["จัดซื้อ: กดที่รหัสเพื่อดู \"สรุปรหัส\" — มีกี่ PO, ยอดและ Stock เป็นกี่ % ของ Tender, คงเหลือเท่าไร", "รายละเอียด PO: งวดที่จ่ายแล้วย่อเป็นแถวเดียว กดดินสอเพื่อแก้", "\"ติดตามของเข้า / จ่ายเงิน\" แยกเป็นแท็บของตัวเอง"],
@@ -888,9 +890,16 @@ const GLOBAL_CSS = `
   /* แถบหัวบนจอเล็ก: เหลือบรรทัดเดียว (ซ่อนข้อความรอง) */
   @media (max-width: 760px) {
     .shell-bar { padding: 8px 12px !important; gap: 8px !important; min-height: 52px !important; }
-    .shell-bar .hdr-meta, .shell-bar .crumb-txt, .shell-bar .um-name, .shell-bar .crumb-sep, .shell-bar .hdr-lbl { display: none !important; }
+    .shell-bar .hdr-meta, .shell-bar .crumb-txt, .shell-bar .um-name, .shell-bar .crumb-sep, .shell-bar .hdr-lbl, .shell-bar .um-chev { display: none !important; }
+    .shell-bar [data-user-menu] { padding: 3px !important; }
   }
   @media (max-width: 760px) { .shell-bar .sync-badge { font-size: 0 !important; gap: 0 !important; } }
+  /* ปุ่มสลับแผนก (บัญชี ↔ จัดซื้อ) + ป้ายดูอย่างเดียว: จอไม่เกิน 1100px เหลือแค่ไอคอน ให้ชื่อโครงการมีที่ และไม่ทับ sync/ปุ่มผู้ใช้ */
+  @media (max-width: 1100px) {
+    .shell-bar .ds-icon .ds-lbl, .shell-bar .vo-lbl { display: none !important; }
+    .shell-bar .ds-icon { padding: 0 !important; width: 36px; height: 36px; justify-content: center; }
+    .shell-bar [data-view-only] { padding: 4px 6px !important; }
+  }
   /* เว้นพื้นที่ให้ปุ่มลอยมุมขวาล่าง — ไม่ให้ทับตาราง: จอกว้าง = แถบว่างด้านขวา · จอแคบ = เว้นท้ายหน้า */
   @media (min-width: 1024px) {
     body.has-fab { padding-right: ${FAB_SIZE + FAB_GAP * 2}px; }

@@ -8,13 +8,11 @@ const PO1 = { id: "P1", date: "2026-09-02", status: "PO Issued", supplier: { nam
 const KV = () => ({ "tcs-projects": [{ id: "p1", name: NAME, area: "1200", panels: "40", createdAt: "2026-09-01T00:00:00Z" }], "tcs-tenders-p1": { "511010": 111111, "511015": 200000, $saved: true },
   "tcs-additions-p1": {}, "tcs-extra-p1": [], "tcs-po-p1": [PO1], "tcs-hidden-p1": [], "tcs-inplan-p1": [] });
 const DESKTOP = { name: "คอม", width: 1400, height: 950 }, PHONE = { name: "มือถือ", width: 390, height: 844, isMobile: true, hasTouch: true };
-const SCREENS = [["เข้าสู่ระบบ", null], ["รายการโครงการ", "qs"], ["QS", "qs"], ["จัดซื้อ", "procurement"], ["บัญชี", "accounting"]];
+const SCREENS = [["เข้าสู่ระบบ", null], ["รายการโครงการ", "qs"], ["QS", "qs"], ["จัดซื้อ", "procurement"], ["บัญชี", "accounting"], ["บัญชีดูจัดซื้อ", "accounting"]];
+const DEPTS = SCREENS.slice(2, 5);   // แผนกหลัก (ใช้กดเมนูล่าง / Export)
 
 // ปัญหาที่รู้แล้วแต่ยังไม่แก้: แสดงทุกครั้งที่รัน ไม่ทำให้ไม่ผ่าน · ถ้าแก้แล้วแต่ยังอยู่ในรายการ → ไม่ผ่าน ให้ลบออก
-const KNOWN = {
-  "มือถือ en บัญชี: ปุ่มบนแถบหัวไม่ทับกัน": "ปุ่ม View procurement ยาวจนทับสถานะ sync และปุ่มผู้ใช้",
-  "มือถือ en บัญชี: เห็นชื่อโครงการบนแถบหัว": "ชื่อโครงการถูกบีบจนกว้าง 0px",
-};
+const KNOWN = {};
 let pass = 0, fail = 0; const known = [];
 const ok = (n, c, x = "") => {
   if (n in KNOWN) { if (c) { fail++; console.log("  ✗", n, "| แก้แล้ว → ลบออกจาก KNOWN ใน screens.js"); } else known.push(`${n} — ${KNOWN[n]}`); return; }
@@ -81,16 +79,17 @@ const measure = () => {
     const tag = `${vp.name} ${lang} ${screen}`, inProject = !["เข้าสู่ระบบ", "รายการโครงการ"].includes(screen);
     const s = await openOr(tag, vp, lang, role, inProject); if (!s) continue;
     try {
+      if (screen === "บัญชีดูจัดซื้อ") { await s.page.locator("[data-dept-switch]").click(); await s.page.waitForTimeout(350); ok(`${tag}: เปิดหน้าจัดซื้อแบบดูอย่างเดียว`, await s.page.locator("[data-view-only]").count() === 1); }
       if (screen === "รายการโครงการ") ok(`${tag}: เห็นการ์ดโครงการ`, await s.page.locator("[data-project-card=p1]").count() === 1);
       await checkScreen(tag, vp, lang, s.page, inProject);
-      await s.page.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-${role || "login"}${screen === "รายการโครงการ" ? "-home" : ""}.png`) });
+      await s.page.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-${role || "login"}${screen === "รายการโครงการ" ? "-home" : screen === "บัญชีดูจัดซื้อ" ? "-peek" : ""}.png`) });
     } catch (e) { ok(`${tag}: เปิดหน้าจอจนจบ`, false, e.message); }
     ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); ok(`${tag}: ไม่ใช้ป๊อปอัพของเบราว์เซอร์`, !s.native.length, s.native.join(" | "));
     await s.close();
   }
 
   // 2) มือถือ: กดทุกแท็บในเมนูล่างของแต่ละแผนก แล้วหน้ายังไม่ล้นจอ (Export ข้ามไว้ เพราะไม่เปลี่ยนหน้า)
-  for (const lang of ["th", "en"]) for (const [screen, role] of SCREENS.slice(2)) {
+  for (const lang of ["th", "en"]) for (const [screen, role] of DEPTS) {
     const probe = await openOr(`มือถือ ${lang} ${screen}`, PHONE, lang, role, true); if (!probe) continue;
     const keys = await probe.page.locator("[data-bnav]").evaluateAll(b => b.map(x => x.dataset.bnav)); await probe.close();
     for (const key of keys.filter(k => !/export/i.test(k))) {
