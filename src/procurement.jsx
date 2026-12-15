@@ -407,7 +407,7 @@ function CodeSummaryModal({ code, poEntries = [], plans = [], budget = 0, usdRat
 
   // แถบสัดส่วนเทียบ Tender: Stock · PO · แผน · คงเหลือ (เกินงบ = แดง)
   const scale = Math.max(budget, stockSum + poSum + planSum, 1);
-  const over = stockSum + poSum > budget && budget > 0;
+  const over = balance < 0 && budget > 0;   // ใช้ยอดคงเหลือที่ปัดสตางค์แล้วจาก codeBalance (บวกเองแล้วเทียบ จะเจอเศษทศนิยม)
   const seg = (v, bg, key) => v > 0 ? <span key={key} style={{ width: `${v / scale * 100}%`, background: bg }} /> : null;
 
   const tile = (label, value, pct, clr, sub, key) => (
@@ -1559,12 +1559,11 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
                 // ข้อมูลของแต่ละกลุ่ม (Acc. Code) — ใช้ทั้งตารางเดียว (จอกว้าง) และการ์ด (มือถือ)
                 const groups = sortedGroupCodes.map(code => {
                   const rows = groupedFiltered[code].slice().sort((a,b)=> (b.po.date||"").localeCompare(a.po.date||""));
-                  const grpBudget = parseFloat(combinedBudget[code]) || 0;
-                  const grpCommitted = poEntries.reduce((s,p)=>s+poAmountForCode(p,code),0);
-                  const grpStock = poEntries.reduce((s,p)=>s+poItems(p).filter(it=>it.code===code).reduce((ss,it)=>ss+(parseFloat(it.store)||0),0),0);
+                  // งบ / PO / Stock / ต้องสั่งเพิ่ม ของรหัส = codeBalance (ปัดสตางค์แล้ว ตรงกับหน้าต่างสรุปรหัส)
+                  const cb = codeBalance(code, { budget: combinedBudget[code], poEntries });
                   return { code, acc: accountOf(code), rows, isCollapsed: !!collapsed[code],
-                    total: rows.reduce((s,{item})=>s+(parseFloat(item.amount)||0),0), budget: grpBudget, toOrder: grpBudget - grpStock - grpCommitted,
-                    committed: grpCommitted, stock: grpStock };
+                    total: rows.reduce((s,{item})=>s+(parseFloat(item.amount)||0),0), budget: cb.budget, toOrder: cb.balance,
+                    committed: cb.committed, stock: cb.stock };
                 });
                 const grandTotal = filtered.reduce((s,p)=>s+poTotal(p),0);
                 const chip = (bg, clr, txt, key) => <span key={key} style={{background:bg,color:clr,fontSize:12,padding:"2px 8px",borderRadius:20,fontWeight:600,whiteSpace:"nowrap"}}>{txt}</span>;
@@ -1794,14 +1793,6 @@ function ProcurementTrackingTab({ poEntries, onEdit, onView, onAddNew, onlyIssue
   // คีย์ที่ใช้ย่อ/ขยายทั้งหมด ตามโหมดที่เลือก
   const allGroupKeys = groupBy==="po" ? posSorted.map(p=>p.id) : sortedCodes;
 
-  // committed/stock ต่อ code ต้องคิดจาก PO "ทั้งหมด" ไม่ใช่เฉพาะที่ผ่านตัวกรอง
-  // (ไม่งั้น "ต้องสั่งเพิ่ม" จะเพี้ยน/เกินจริงเมื่อเปิดฟิลเตอร์สถานะหรือเฉพาะล่าช้า)
-  const committedAll = {}, stockAll = {};
-  poEntries.forEach(p => poItems(p).forEach(it => {
-    if (!it.code) return;
-    committedAll[it.code] = (committedAll[it.code] || 0) + (parseFloat(it.amount) || 0);
-    stockAll[it.code]     = (stockAll[it.code]     || 0) + (parseFloat(it.store)  || 0);
-  }));
 
   const DateCell = ({ value, lateTint }) => (
     <span style={{fontVariantNumeric:"tabular-nums",fontSize:13,color:value?(lateTint?T.red:T.textPrimary):T.textMuted,fontWeight:value&&lateTint?650:450}}>
@@ -2004,12 +1995,9 @@ function ProcurementTrackingTab({ poEntries, onEdit, onView, onAddNew, onlyIssue
             const rows = groups[code];
             const lateCount = rows.filter(({po:p})=>incomingStatus(p)==="late"||paymentStatus(p)==="late").length;
             const isCollapsed = collapsed.has(code);
-            // งบ + ยอดที่ต้องสั่งเพิ่ม (งบ − ของใน store − PO ที่สั่งแล้วของ code นี้)
-            // ใช้ committed/stock จาก PO ทั้งหมด (committedAll/stockAll) ไม่ผูกกับตัวกรอง
-            const grpBudget = parseFloat(trkBudget[code]) || 0;
-            const grpCommitted = committedAll[code] || 0;
-            const grpStock = stockAll[code] || 0;
-            const grpToOrder = grpBudget - grpStock - grpCommitted;
+            // งบ + ยอดที่ต้องสั่งเพิ่ม (งบ − ของใน store − PO ที่สั่งแล้วของ code นี้) = codeBalance ปัดสตางค์แล้ว ตรงกับหน้าต่างสรุปรหัส
+            // ส่ง poEntries ทั้งหมด (ไม่ใช่เฉพาะที่ผ่านตัวกรอง) ไม่งั้น "ต้องสั่งเพิ่ม" จะเพี้ยนเมื่อเปิดฟิลเตอร์สถานะหรือค้นหา
+            const { budget: grpBudget, committed: grpCommitted, stock: grpStock, balance: grpToOrder } = codeBalance(code, { budget: trkBudget[code], poEntries });
             return (
               <div key={code} style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,overflow:"hidden"}}>
                 <div onClick={()=>toggleGroup(code)}
