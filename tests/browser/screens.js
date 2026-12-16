@@ -156,19 +156,19 @@ const measure = () => {
     const tb = document.querySelector("[data-qs-month-table]"); if (!tb) return null;
     const box = tb.closest(".mscroll"), head = [...tb.querySelector("thead tr").children].slice(0, 4);
     const pin = head.map(th => { const s = getComputedStyle(th); return s.position === "sticky" && s.left !== "auto"; });
-    box.scrollLeft = 0; const edge = Math.max(...head.filter((_, i) => pin[i]).map(th => th.getBoundingClientRect().right)), bad = [];
+    box.scrollLeft = 0; const edge = Math.max(...head.filter((_, i) => pin[i]).map(th => th.getBoundingClientRect().right)), bad = []; let other = 0;
     const rows = [["แถวแรก", tb.querySelector("tbody tr[data-qsm-row]"), 5], ["แถวรวม", tb.querySelector("tfoot tr"), 3]];
     for (const [name, row, from] of rows) {
       row.scrollIntoView({ block: "center" }); box.scrollLeft = 0;
       [...row.children].slice(from).forEach((td, i) => {
+        if (td.matches("[data-qsm-other], [data-qsm-other-foot]")) other++;
         box.scrollLeft += td.getBoundingClientRect().left - edge; const b = td.getBoundingClientRect(), bx = box.getBoundingClientRect();
         const x = Math.min(b.left + b.width / 2, bx.right - 2), hit = document.elementFromPoint(x, b.top + b.height / 2);
         if (x <= edge || !(hit && td.contains(hit))) bad.push(`${name} ช่องที่ ${i + from + 1} (${td.innerText.trim().slice(0, 20) || "ว่าง"}) โดน ${hit ? (hit.closest("td,th") || hit).innerText.trim().slice(0, 20) : "-"} บัง`);
       });
     }
-    const first = tb.querySelector("tbody tr[data-qsm-row]"); first.scrollIntoView({ block: "center" });
-    box.scrollLeft = 0; box.scrollLeft = first.children[5].getBoundingClientRect().left - edge;   // ภาพหน้าจอ: ช่องตัวเลขแรกชิดช่องที่ตรึง
-    return { pin, bad, cells: first.children.length, scrolls: box.scrollWidth > box.clientWidth + 1 };
+    const first = tb.querySelector("tbody tr[data-qsm-row]");
+    return { pin, bad, other, cells: first.children.length, scrolls: box.scrollWidth > box.clientWidth + 1 };
   };
   for (const vp of [DESKTOP, PHONE]) for (const lang of ["th", "en"]) {
     const tag = `${vp.name} ${lang} QS ตารางรายเดือน`, s = await openOr(tag, vp, lang, "qs", true, { __KV: monthKV() }); if (!s) continue; const p = s.page;
@@ -182,6 +182,12 @@ const measure = () => {
         const r = await p.evaluate(probeMonth);
         ok(`${tag} ${m}: ตรึง ${vp === PHONE ? "แค่ Acc. Code" : "4 ช่องซ้าย"}`, r && r.pin.join() === (vp === PHONE ? "true,false,false,false" : "true,true,true,true"), r && r.pin.join());
         ok(`${tag} ${m}: เลื่อนแล้วเห็นช่องตัวเลขทุกช่อง (แถวแรก + แถวรวม) ไม่โดนช่องที่ตรึงบัง`, r && r.cells > 5 && (vp !== PHONE || r.scrolls) && !r.bad.length, r && (r.bad.join(" | ") || `เลื่อนได้ ${r.scrolls}`));
+        // 2026-09 = เดือนเก่าใน KV (บันทึกก่อนแยกคอลัมน์) ขึ้นคอลัมน์ล็อก "อื่น ๆ / รายการย่อย": ต้องอยู่ในช่องที่ตรวจทั้งแถวแรก (511010) และแถวรวม
+        if (m === "2026-09") ok(`${tag} ${m}: ตรวจคอลัมน์ "อื่น ๆ / รายการย่อย" ทั้งแถวแรกและแถวรวม`, r && r.other === 2, r && r.other);
+        await p.waitForTimeout(150);   // ภาพหน้าจอ: ช่อง "อื่น ๆ" (ถ้ามี) หรือช่องตัวเลขแรกชิดช่องที่ตรึง · ทำหลังตรวจ เพราะตารางรีเซ็ตตำแหน่งเลื่อนหลังสลับเดือน
+        await p.evaluate(() => { const tb = document.querySelector("[data-qs-month-table]"), box = tb.closest(".mscroll"), row = tb.querySelector("tbody tr[data-qsm-row]");
+          row.scrollIntoView({ block: "center" }); box.scrollLeft = 0; const fixed = [...tb.querySelector("thead tr").children].slice(0, 4).filter(th => getComputedStyle(th).left !== "auto");
+          box.scrollLeft = (row.querySelector("[data-qsm-other]") || row.children[5]).getBoundingClientRect().left - Math.max(...fixed.map(th => th.getBoundingClientRect().right)); });
         await p.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-qs-monthly-${m}.png`) });
       }
     } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
