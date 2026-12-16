@@ -38,6 +38,18 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
     await sumIs("แก้ PO เดิม: ไม่นับ % ของตัวเองซ้ำ", /รวมทุก PO 100\.0%/);
   });
+  // ยอดสั่งปัดสตางค์แล้วเป็น 0 (0.004 จากข้อมูลเก่า — ช่องกรอกปัดให้อยู่แล้ว) ต้องบันทึกไม่ได้เหมือน 0
+  // ไม่งั้นเงินในงวดไม่มีที่นับใน Issue PO / แผนจ่าย
+  await run("ยอดสั่งปัดแล้วเป็น 0", "procurement", {}, async ({ page, kv, project }) => {
+    await page.evaluate(() => { window.__KV["tcs-po-p1"][0].items[0].amount = "0.004"; });
+    await project(); await page.waitForTimeout(300);
+    const dlg = page.locator("[data-ui-dialog]");
+    await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
+    await page.locator("button", { hasText: /^บันทึก$/ }).last().click(); await page.waitForTimeout(300);
+    const msg = await dlg.innerText().catch(() => "ไม่มีข้อความ");
+    ok("ยอดสั่ง 0.004 → เตือนข้อความเดิม", /ยังไม่กรอกมูลค่า หรือมูลค่าเป็น 0/.test(msg), msg);
+    const list = await kv("tcs-po-p1"); ok("ยอดสั่ง 0.004 → ไม่บันทึกทับ", list.length === 1 && list[0].items[0].amount === "0.004", JSON.stringify(list[0].items[0]).slice(0, 120));
+  });
   await run("โหลดโครงการพลาด", "qs", { __FAIL_READ: ["tcs-po-p1"] }, async ({ page, seen, project }) => {
     await project(); await page.waitForTimeout(250); ok("แจ้งว่าโหลดไม่สำเร็จ ไม่แสดงเป็นโครงการว่าง", await seen(/โหลดข้อมูลโครงการไม่สำเร็จ/) && !(await seen("ราคาเดิม (Baseline)")));
     await page.evaluate(() => { window.__FAIL_READ = []; }); await page.locator("button", { hasText: "ลองใหม่" }).click(); await page.waitForTimeout(250); ok("กดลองใหม่แล้วเห็นข้อมูลจริง", await seen("111,111"));

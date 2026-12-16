@@ -1,13 +1,13 @@
 {
-  "name": "Fixed: row filter A-H",
+  "name": "Fixed: row filter A-K",
   "usdRate": "36.5",
-  "tenders": { "$saved": true, "511010": 100000, "511055": 0, "511020": 0, "511045": 0 },
+  "tenders": { "$saved": true, "511010": 100000, "511055": 0, "511020": 0, "511045": 0, "511160": 100000 },
   "additions": {
     "2026-09": { "$saved": true, "511055": -5000, "511020": 0.1, "511045": 1000.3, "511350": 5000, "511353": -5000 },
     "2026-10": { "$saved": true, "511020": 0.2 },
     "2026-11": { "$saved": true, "511020": -0.3 }
   },
-  "extra": [], "hidden": [],
+  "extra": [], "hidden": ["511160"],
   "po": [
     { "id": "RF1", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-RF1" }, "paymentType": "credit", "creditDays": 30, "history": [],
       "items": [ { "id": "a1", "code": "511010", "amount": "50000", "store": "",
@@ -25,7 +25,17 @@
                    "rounds": [] } ] },
     { "id": "RF5", "date": "2026-10-01", "status": "PO Issued", "supplier": { "name": "Echo", "poNumber": "TEST-RF5" }, "paymentType": "credit", "creditDays": 30, "history": [],
       "items": [ { "id": "h1", "code": "EX-9001", "amount": "700", "store": "",
-                   "rounds": [ { "id": "r1", "planDate": "2026-10-20", "planAmount": "700", "actualDate": "", "actualAmount": "" } ] } ] }
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-20", "planAmount": "700", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF6", "date": "2026-10-02", "status": "PO Issued", "supplier": { "name": "Foxtrot", "poNumber": "TEST-RF6" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "i1", "code": "511140", "amount": "0", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-25", "planAmount": "5000", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF7", "date": "2026-09-07", "status": "PO Issued", "supplier": { "name": "Golf", "poNumber": "TEST-RF7" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "j1", "code": "511150", "amount": "0", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-25", "planAmount": "1000", "actualDate": "", "actualAmount": "" },
+                               { "id": "r2", "planDate": "2026-11-25", "planAmount": "-1000", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "RF8", "date": "2026-10-03", "status": "PO Issued", "supplier": { "name": "Hotel", "poNumber": "TEST-RF8" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "k1", "code": "511160", "amount": "0", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-28", "planAmount": "5000", "actualDate": "", "actualAmount": "" } ] } ] }
   ],
   "plans": [
     { "id": "RFP1", "isPlan": true, "date": "2026-09-06", "status": "PO Issued", "supplier": { "name": "", "poNumber": "" }, "paymentType": "credit", "creditDays": 30, "history": [],

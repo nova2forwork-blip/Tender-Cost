@@ -45,7 +45,7 @@ const clean = (s) => String(s ?? "").replace(/ /g, " ").replace(/\s+/g, " ").tr
 const toNum = (t) => (/^[(-]/.test(t) ? -1 : 1) * parseFloat(t.replace(/[(),-]/g, ""));
 const numOf = (s) => { const m = clean(s).match(/\(?-?[\d,]*\d(\.\d+)?\)?/); return m ? toNum(m[0]) : NaN; };
 const decimals = (s) => (clean(s).match(/-?[\d,]+\.\d\d/g) || []).map(toNum);
-const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : (v / 1e3).toFixed(0) + "K";
+const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 0 ? "0" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : (v / 1e3).toFixed(0) + "K";
 
 (async () => {
   const url = await buildApp(), browser = await launch(), results = [];
@@ -191,17 +191,20 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       const imRead = () => page.evaluate(() => {
         const tb = document.querySelector("[data-im-table]"); if (!tb) return null;
         const cells = (tr) => Object.fromEntries([...(tr ? tr.querySelectorAll("[data-im]") : [])].map(td => [td.dataset.im, td.innerText]));
-        return { head: [...tb.querySelectorAll("thead th")].map(th => th.innerText.replace(/[▲▼]/g, "").trim()), rows: [...tb.querySelectorAll("tbody tr[data-im-row]")].map(tr => ({ code: tr.dataset.imRow, c: cells(tr) })),
+        return { head: [...tb.querySelectorAll("thead th")].map(th => th.innerText.replace(/[▲▼]/g, "").trim()), rows: [...tb.querySelectorAll("tbody tr[data-im-row]")].map(tr => ({ code: tr.dataset.imRow, c: cells(tr), zero: !!tr.querySelector("[data-im-zero]") })),
           empty: !!tb.querySelector("[data-im-empty]"), total: cells(tb.querySelector("tfoot tr[data-im-total]")), text: tb.innerText };
       });
       const line1 = (t) => clean(String(t ?? "").split("\n")[0]), mv = (t) => line1(t) === "-" ? 0 : numOf(line1(t));   // "-" = 0 · "(5,000.00)" = −5000
       const cellSum = (t) => String(t ?? "").split("\n").map(clean).filter(x => /\d/.test(x) && !/^[$≈]|USD/.test(x)).reduce((a2, x) => a2 + numOf(x), 0);   // ช่องเดือน: รับแล้ว + PO รอเข้า + แผน
       const IMx = shP.find(x => String(x[0][0]).startsWith("ของเข้ารายเดือน")), im = await imRead();
       ok("มีตารางบนจอ ⇔ มีชีต Excel ของเข้ารายเดือน", !!im === !!IMx, { จอ: !!im, Excel: !!IMx });
+      ok("มีตาราง ⇔ มีเงินในงวด (oracle) — PO ยอดสั่ง 0 อย่างเดียวก็ต้องขึ้นตาราง", !!im === O.imMonths.length > 0, { จอ: !!im, เดือน: O.imMonths });
       if (im && IMx) {
-        const expRow = (c) => { const bd = O.budgetOf(c), st = O.stockOf(c), cm = O.committedOf(c), pl = O.plannedOf(c); return { budget: bd, stock: st, issue: cm, pending: r2(bd - st - cm - pl), balance: r2(bd - st - cm) }; };
+        const expRow = (c) => { const bd = O.imBudgetOf(c), st = O.stockOf(c), cm = O.committedOf(c), pl = O.plannedOf(c); return { budget: bd, stock: st, issue: cm, pending: r2(bd - st - cm - pl), balance: r2(bd - st - cm) }; };
         const KEYS = ["budget", "stock", "issue", "pending", "balance"];
-        sameSet("รหัสที่ขึ้นแถว = กติกาบัญชี (oracle)", im.rows.map(r => r.code), O.rows.map(r => r.code));
+        sameSet("รหัสที่ขึ้นแถว = กติกาบัญชี + มีเงินในงวด (oracle)", im.rows.map(r => r.code), O.imRows);
+        sameSet("ป้าย \"ยอดสั่ง 0\" = รหัสที่มีรายการยอดสั่ง 0 แต่มีเงินในงวด", im.rows.filter(r => r.zero).map(r => r.code), O.imZero);
+        ok("หัวเดือน = เดือนที่มีเงินในงวด (oracle)", JSON.stringify(Object.keys(im.total).filter(k => k.startsWith("m:")).map(k => k.slice(2))) === JSON.stringify(O.imMonths), O.imMonths);
         ok("ท้ายตารางมีช่องครบ", Object.keys(im.total).length === im.head.length - 4, Object.keys(im.total));
         const xName = (c) => (IMx.find(x => String(x[0]) === c) || [])[1];
         const nameOk = (r) => xName(r.code) !== undefined ? clean(r.c.name) === clean(xName(r.code)) : IMx.some(x => x[0] === "(เพิ่มเอง)" && clean(x[1]) === clean(r.c.name));   // รายการเพิ่มเองที่ยังอยู่: Excel แสดง "(เพิ่มเอง)" แทนรหัส · รหัสที่ถูกลบคงรหัสเดิม
@@ -209,9 +212,11 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
         for (const r of im.rows) {
           const e = expRow(r.code), got = Object.fromEntries(KEYS.map(k => [k, mv(r.c[k])]));
           ok(`${r.code}: Tender / Stock / Issue PO / Pending PO / Balance Cost`, KEYS.every(k => near(got[k], e[k])), { จอ: got, ควรเป็น: e });
+          ok(`${r.code}: ช่องเดือน = เงินในงวด (oracle)`, O.imMonths.every(mk => near(cellSum(r.c["m:" + mk]), O.imCell(r.code, mk))), O.imMonths.map(mk => [mk, r.c["m:" + mk], O.imCell(r.code, mk)]));
           ok(`${r.code}: TOTAL ของแถว = ผลรวมช่องเดือน`, near(mv(r.c.total), Object.keys(r.c).filter(k => k.startsWith("m:")).reduce((a2, k) => a2 + cellSum(r.c[k]), 0)), r.c.total);
         }
-        const sumO = (k) => r2(O.rows.reduce((a2, r) => a2 + expRow(r.code)[k], 0));
+        const sumO = (k) => r2(O.imRows.reduce((a2, c) => a2 + expRow(c)[k], 0));
+        ok("ท้ายตารางแต่ละเดือน = เงินในงวดทุกรหัส (oracle) — ไม่มีเงินหายจากท้ายตาราง", O.imMonths.every(mk => near(mv(im.total["m:" + mk]), O.imMonthTotal(mk))), O.imMonths.map(mk => [mk, im.total["m:" + mk], O.imMonthTotal(mk)]));
         ok("TOTAL: Tender = งบรวม · Stock · Issue PO = ผูกพัน", near(mv(im.total.budget), O.budgetTotal) && near(mv(im.total.stock), O.stockTotal) && near(mv(im.total.issue), O.committed), im.total);
         ok("TOTAL: Pending PO / Balance Cost = ผลรวมรายรหัส (oracle)", near(mv(im.total.pending), sumO("pending")) && near(mv(im.total.balance), sumO("balance")), { จอ: [im.total.pending, im.total.balance], ควรเป็น: [sumO("pending"), sumO("balance")] });
         // เทียบชีต Excel: หัวเดือนชุดเดียวกัน · ท้ายตารางทุกช่องเดือน + TOTAL + Pending + Balance เท่ากัน
@@ -223,14 +228,18 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
         ok("ท้ายตารางแต่ละช่องเดือน = ผลรวมแถวของเดือนนั้น", mKeys.every(k => near(mv(im.total[k]), im.rows.reduce((a2, r) => a2 + cellSum(r.c[k]), 0))), mKeys);
         ok("ไม่มีเศษ (0.00) / -0.00 ในตาราง", !/\(0\.00\)|-0\.00/.test(im.text), (im.text.match(/.{0,30}(\(0\.00\)|-0\.00).{0,10}/) || [""])[0]);
         // ค้นหา: เจอรหัสเดียว → TOTAL รวมเฉพาะแถวที่เห็น · ไม่เจอเลย → ข้อความแทนแถว ท้ายตาราง "-" ไม่พัง
-        const box = page.getByPlaceholder("ค้นหา Acc. Code / ชื่อบัญชี"), one = O.rows[0]?.code;
+        const box = page.getByPlaceholder("ค้นหา Acc. Code / ชื่อบัญชี"), one = O.imRows[0];
         if (one) {
           await box.fill(one); await page.waitForTimeout(250); const s1 = await imRead(), hit = s1.rows.map(r => r.code);
           ok(`ค้นหา ${one}: แถวที่เห็นมี ${one} และ TOTAL = ผลรวมแถวที่เห็น`, hit.includes(one) && near(mv(s1.total.budget), r2(hit.reduce((a2, c) => a2 + expRow(c).budget, 0))) && near(mv(s1.total.balance), r2(hit.reduce((a2, c) => a2 + expRow(c).balance, 0))), { hit, total: s1.total });
         }
         await box.fill("ไม่มีรหัสนี้-zz"); await page.waitForTimeout(250); const s0 = await imRead();
         ok("ค้นหาไม่เจอ: ไม่มีแถว · มีข้อความแจ้ง · ท้ายตารางเป็น - ทุกช่อง", s0 && s0.rows.length === 0 && s0.empty && Object.keys(s0.total).length > 0 && Object.values(s0.total).every(v => line1(v) === "-"), s0 && { rows: s0.rows.length, empty: s0.empty, total: s0.total });
-        await box.fill(""); await page.waitForTimeout(250); eq("ล้างช่องค้นหา: แถวกลับมาครบ", (await imRead()).rows.length, O.rows.length, 0);
+        await box.fill(""); await page.waitForTimeout(250); eq("ล้างช่องค้นหา: แถวกลับมาครบ", (await imRead()).rows.length, O.imRows.length, 0);
+        // Excel: แถวป้าย "ยอดสั่ง 0" ใช้สีส้มที่ช่องรหัส/ชื่อเท่านั้น (ไม่เติมข้อความในช่องเงิน) + คำอธิบายสีบรรทัดที่ 2
+        const xZero = await page.evaluate(() => { const ws = (window.__WS || []).find(w => String(w["0,0"]?.v || "").startsWith("ของเข้ารายเดือน")); if (!ws) return null;
+          const out = []; for (let r = 4; ws["1," + r]; r++) if (ws["1," + r]?.s?.font?.color?.rgb === "D97706") out.push(String(ws["0," + r]?.v)); return { codes: out, legend: String(ws["0,1"]?.v || "") }; });   // คีย์ stub = "คอลัมน์,แถว"
+        if (xZero) { sameSet("Excel: แถวสีส้ม = รหัสป้ายยอดสั่ง 0", xZero.codes, O.imZero); ok("Excel: บรรทัดคำอธิบายสีส้ม ⇔ มีรหัสยอดสั่ง 0", /รหัสสีส้ม/.test(xZero.legend) === O.imZero.length > 0, xZero.legend); }
         // จอแคบ < 768px: ตรึงแค่ Acc. Code · Acc. Name เลื่อนไปกับตัวเลข (จอกว้างยังตรึงทั้งคู่)
         const pin = () => page.evaluate(() => { const g = (sel) => { const el = document.querySelector(sel); return el && getComputedStyle(el).position + "/" + getComputedStyle(el).left; }; return { code: g("[data-im-table] thead th"), name: g("[data-im-table] thead th.im-name"), body: g("[data-im-table] tbody td.im-name") }; });
         const wide = await pin(); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(250); const narrow = await pin(); await page.setViewportSize({ width: 1500, height: 1000 }); await page.waitForTimeout(150);
@@ -270,14 +279,15 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
       await page.locator(".seg-tab", { hasText: "ตารางรวมเดือน" }).click(); await page.waitForTimeout(300);
       const mf = (await page.locator("tfoot").last().locator("td").allInnerTexts()).map(t => { const m = t.replace(/ /g, " ").split("\n")[0].match(/\(?-?[\d,]+\.\d\d\)?/); return m ? toNum(m[0]) : 0; });
       const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];
-      ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
+      if (O.rows.length) ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
+      else ok("ตารางรวมเดือน ไม่มีแถว: ขึ้น \"ยังไม่มีข้อมูล\" ไม่มีท้ายตาราง", await page.getByText("— ยังไม่มีข้อมูล —").count() > 0, mf);
       sameSet("จอบัญชี ตารางรวมเดือน: รหัสที่ขึ้นแถว", await page.locator("tr[data-mx-row]").evaluateAll(t => t.map(r => r.dataset.mxRow)), O.rows.map(r => r.code));
       { const mx = await page.locator("tr[data-mx-row]").evaluateAll(t => t.map(r => r.dataset.mxRow + ": " + r.innerText.replace(/\s+/g, " ")).filter(x => /\(0\.00\)|-0\.00\b/.test(x)));   // เศษทศนิยมต้องไม่ขึ้นเป็นยอดติดลบ 0.00
         ok("จอบัญชี ตารางรวมเดือน: ไม่มี (0.00) / -0.00 จากเศษทศนิยม", !mx.length, mx.slice(0, 3)); }
 
-      area = "Excel บัญชี"; const sh = await sheets(), sheet = (title) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(`มีชีต ${title}`, !!s); return s || []; }, val = (v) => typeof v === "number" && isFinite(v) ? v : NaN;   // ช่องเงินต้องเป็นตัวเลข: "-" / "" / null / undefined / NaN → NaN → near() ไม่ผ่าน
+      area = "Excel บัญชี"; const sh = await sheets(), sheet = (title, need = true) => { const s = sh.find(x => String(x[0][0]).startsWith(title)); ok(need ? `มีชีต ${title}` : `ไม่มีชีต ${title} (ไม่มีข้อมูล)`, !!s === need); return s || []; }, val = (v) => typeof v === "number" && isFinite(v) ? v : NaN;   // ช่องเงินต้องเป็นตัวเลข: "-" / "" / null / undefined / NaN → NaN → near() ไม่ผ่าน
       const nameOf = (c) => (P.extra.find(e => e.code === c) || {}).name, rowOf = (s, c) => s.find(x => x[0] === c || (nameOf(c) && x[1] === nameOf(c))), total = (s) => s.find(x => x[1] === "TOTAL") || [];
-      const S = sheet("สรุปงบประมาณ"), IM = sheet("ของเข้ารายเดือน"), MX = sheet("ตารางรวมเดือน"), PE = sheet("รายการ PO ทั้งหมด").filter(r => /^\d{4}-\d\d-\d\d$/.test(String(r[0]))), PL = sheet("แผนจ่ายเงิน");
+      const S = sheet("สรุปงบประมาณ"), IM = sheet("ของเข้ารายเดือน"), MX = sheet("ตารางรวมเดือน", O.rows.length > 0), PE = sheet("รายการ PO ทั้งหมด").filter(r => /^\d{4}-\d\d-\d\d$/.test(String(r[0]))), PL = sheet("แผนจ่ายเงิน", O.lines.length > 0);   // 2 ชีตนี้ไม่สร้างเมื่อไม่มีแถว/งวดจ่าย (เช่นโครงการที่มีแต่ PO ยอดสั่ง 0)
       for (const r of O.rows) {
         const s = rowOf(S, r.code), left = r2(r.budget - O.stockOf(r.code) - r.committed), im = rowOf(IM, r.code), mx = rowOf(MX, r.code);
         ok(`Summary ${r.code}`, s && near(s[3], r.budget) && near(s[4], r.committed) && near(s[5], r2(r.budget - r.committed)) && (r.budget > 0 ? near(s[6], r.committed / r.budget, 1e-6) : s[6] === "—") && s[7] === O.statusOf(r.budget, r.committed), s);
@@ -285,11 +295,12 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v >= 1
         ok(`ของเข้ารายเดือน ${r.code}: Tender / % Take off (พิมพ์เอง) / Issue PO / Balance Cost`, im && near(im[2], r.budget) && (pct.length ? near(im[4], pct.reduce((a, v) => a + v, 0) / 100, 1e-9) : im[4] === "-") && near(im[6], r.committed) && near(im[im.length - 1], left), im && [im[2], im[4], im[6], im[im.length - 1]]);
         ok(`ตารางรวมเดือน ${r.code}: Tender − Stock − Issue PO = Balance PO`, mx && near(val(mx[2]), r.budget) && near(val(mx[3]), O.stockOf(r.code)) && near(val(mx[4]), r.committed) && near(val(mx[5]), left), mx && mx.slice(0, 6));
       }
-      for (const [nm, s] of [["สรุปงบประมาณ", S], ["ของเข้ารายเดือน", IM], ["ตารางรวมเดือน", MX]]) sameSet(`Excel ${nm}: รหัสที่ขึ้นแถว`, bodyCodes(s), O.rows.map(r => r.code));
+      for (const [nm, s] of [["สรุปงบประมาณ", S], ...(O.rows.length ? [["ตารางรวมเดือน", MX]] : [])]) sameSet(`Excel ${nm}: รหัสที่ขึ้นแถว`, bodyCodes(s), O.rows.map(r => r.code));
+      if (IM.length) sameSet("Excel ของเข้ารายเดือน: รหัสที่ขึ้นแถว (กติกาบัญชี + มีเงินในงวด)", bodyCodes(IM), O.imRows);
       const G = sheet("สรุปตามกลุ่ม"), gt = G.find(x => x[0] === "TOTAL") || [];
       sameSet("Excel สรุปตามกลุ่ม: กลุ่มที่ขึ้นแถว", G.slice(G.findIndex(x => x[0] === "Group") + 1, G.findIndex(x => x[0] === "TOTAL")).map(x => x[0]).filter(Boolean), O.acctGroups); eq("สรุปตามกลุ่ม TOTAL งบ", gt[1], O.budgetTotal); eq("สรุปตามกลุ่ม TOTAL PO", gt[2], O.committed);
       eq("Summary TOTAL งบ", total(S)[3], O.budgetTotal); eq("Summary TOTAL PO", total(S)[4], O.committed); eq("ของเข้ารายเดือน TOTAL งบ", total(IM)[2], O.budgetTotal); eq("ของเข้ารายเดือน TOTAL PO", total(IM)[6], O.committed);
-      const t = total(MX); ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));
+      const t = total(MX); if (O.rows.length) ok("ตารางรวมเดือน TOTAL", near(val(t[2]), O.budgetTotal) && near(val(t[3]), O.stockTotal) && near(val(t[4]), O.committed) && near(val(t[5]), balPO), t.slice(0, 6));
       eq("PO Entries: จำนวนแถว", PE.length, O.itemCount, 0); eq("PO Entries: ยอดรวม", PE.reduce((a, r) => a + r[6], 0), O.committed);
       const ia = (PL[3] || []).indexOf("ยอดต้องจ่าย (THB)"), is = (PL[3] || []).indexOf("สถานะจ่าย"), body = PL.slice(4).filter(r => typeof r[ia] === "number" && r[7] !== "TOTAL"), add = (a) => r2(a.reduce((x, r) => x + r[ia], 0));
       eq("แผนจ่าย: รวม = มูลค่า PO", add(body), O.committed); eq("แผนจ่าย: จ่ายแล้ว = การ์ดชำระแล้ว", add(body.filter(r => r[is] === "จ่ายแล้ว")), O.paid); eq("แผนจ่าย: จำนวนงวด", body.length, O.lines.length, 0);

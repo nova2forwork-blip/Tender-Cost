@@ -12,12 +12,14 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
   // งบ
   const waste = (c) => r2(num(tenders[c]) * 0.03), addOf = (c) => sum(months, m => num((additions[m] || {})[c]));
   const budgetOf = (c) => r2(num(tenders[c]) + waste(c) + addOf(c));
-  const poCodes = new Set(po.flatMap(p => itemsOf(p).map(it => it.code)).filter(Boolean)), std = accounts.map(a => a.code);
-  const effHidden = hidden.filter(c => !poCodes.has(c)), topExtras = extra.filter(e => !e.parentCode).map(e => e.code);
-  const topCodes = [...std.filter(c => !effHidden.includes(c)), ...topExtras], qsCodes = [...std.filter(c => !hidden.includes(c)), ...topExtras];
   const byCode = (list, field) => (c) => r2(sum(list, p => sum(itemsOf(p).filter(it => it.code === c), it => num(it[field]))));
-  const committedOf = byCode(po, "amount"), stockOf = byCode(po, "store"), plannedOf = byCode(plans, "amount");
-  const orphanCodes = [...new Set([...poCodes, ...plans.flatMap(p => itemsOf(p).map(it => it.code)).filter(Boolean)])].filter(c => !topCodes.includes(c));   // รหัสที่ถูกลบแต่ยังมี PO/แผน
+  const committedOf = byCode(po, "amount"), stockOf = byCode(po, "store"), plannedOf = byCode(plans, "amount"), std = accounts.map(a => a.code);
+  // PO/แผนยอด 0 ไม่นับเป็น PO (ผู้ใช้ตัดสิน v1.0.023 + 2026-12-16): รหัสที่ QS ซ่อนจะกลับมาเมื่อยอด PO ของรหัสปัดสตางค์แล้วไม่เป็น 0 เท่านั้น
+  // ตัวอย่าง: ซ่อน 511160 (งบ 103,000) + PO ยอดสั่ง 0 มีงวด 5,000 → ยังซ่อน งบไม่กลับมารวม · รหัสที่ถูกลบขึ้นเป็นแถวเมื่อยอด PO หรือแผนไม่เป็น 0
+  const linkedCodes = [...new Set([...po, ...plans].flatMap(p => itemsOf(p).map(it => it.code)).filter(Boolean))];
+  const effHidden = hidden.filter(c => committedOf(c) === 0), topExtras = extra.filter(e => !e.parentCode).map(e => e.code);
+  const topCodes = [...std.filter(c => !effHidden.includes(c)), ...topExtras], qsCodes = [...std.filter(c => !hidden.includes(c)), ...topExtras];
+  const orphanCodes = linkedCodes.filter(c => !topCodes.includes(c) && (committedOf(c) !== 0 || plannedOf(c) !== 0));   // รหัสที่ถูกลบ/ซ่อนแต่ยังมี PO/แผนที่มียอด
   // แถวไหนขึ้นตาราง (ผู้ใช้ตัดสิน 2026-12-15): มียอดใดยอดหนึ่งไม่เป็น 0 หลังปัดสตางค์ — เศษ 0.10 + 0.20 − 0.30 ไม่นับ · PO ยอด 0 บาทไม่นับ
   const shown = (...v) => v.some(x => r2(x) !== 0);
   const groupOf = (c) => (accounts.find(a => a.code === c) || extra.find(e => e.code === c) || {}).group || "Other";
@@ -55,6 +57,20 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
   const isPaid = (p) => (p.status === "Paid" && poTotal(p) > 0) || covers(p, it => sum((it.rounds || []).filter(r => received(r) && roundPaid(p, r)), r => num(r.actualAmount)));
   const isLate = (p) => !covers(p, itemRecv) && roundsOf(p).some(r => !r.actualDate && r.planDate && r.planDate < TODAY);
   const stage = (p) => isPaid(p) ? "paid" : covers(p, itemRecv) ? "received" : roundsOf(p).some(received) ? "partial" : "waiting";
+  // ตาราง "ของเข้ารายเดือน" (ผู้ใช้ตัดสิน 2026-12-16): เงินในงวดลงเดือน — รับแล้ว = ยอดรับจริง เดือนที่รับ ·
+  // PO ยังไม่รับ = ยอดที่กรอกเป็นยอดจริง ไม่มีใช้ยอดแผน ลงเดือนของวันรับ/วันแผน/วันที่ PO · แผน = ยอดแผน ลงเดือนวันแผน/วันที่แผน
+  // แถว = กติกาบัญชี หรือมีเดือนใดเดือนหนึ่งปัดแล้วไม่เป็น 0 (ห้ามซ่อนเงินในงวด แม้ยอดสั่งเป็น 0)
+  // ป้าย "ยอดสั่ง 0" = รหัสที่มีรายการยอดสั่งปัดแล้วเป็น 0 แต่เงินในงวดของรายการนั้นในเดือนใดเดือนหนึ่งปัดแล้วไม่เป็น 0
+  const imCells = {}, imZeroSet = new Set();
+  const imRoundsOf = (p, isPlan) => itemsOf(p).map(it => [it, (it.rounds || []).map(r => isPlan ? [(r.planDate || p.date || "").slice(0, 7), num(r.planAmount)]
+    : received(r) ? [r.actualDate.slice(0, 7), num(r.actualAmount)] : [(r.actualDate || r.planDate || p.date || "").slice(0, 7), num(r.actualAmount) || num(r.planAmount)])]);
+  [...plans.flatMap(p => imRoundsOf(p, true)), ...po.flatMap(p => imRoundsOf(p, false))].forEach(([it, rs]) => {
+    rs.forEach(([mk, a]) => { if (it.code && mk && a) { const c = (imCells[it.code] = imCells[it.code] || {}); c[mk] = (c[mk] || 0) + a; } });
+    const perMonth = {}; rs.forEach(([mk, a]) => { perMonth[mk] = (perMonth[mk] || 0) + a; });   // ดูทีละเดือนเหมือนแถว: 0.004 + 0.004 เดือนเดียว = 0.01 → ติดป้าย
+    if (it.code && r2(num(it.amount)) === 0 && Object.values(perMonth).some(a => r2(a) !== 0)) imZeroSet.add(it.code);
+  });
+  const imMonths = [...new Set(Object.values(imCells).flatMap(Object.keys))].sort(), imCell = (c, mk) => r2((imCells[c] || {})[mk] || 0);
+  const imRows = [...new Set([...acctCodes, ...Object.keys(imCells).filter(c => imMonths.some(mk => imCell(c, mk) !== 0))])];
   const lines = po.flatMap(payLines), remain = (l) => Math.max(0, l.amount - l.paidAmount), notInYet = (l) => !l.received && !l.paid && l.payDate && l.payDate < TODAY;
   return {
     TODAY, extra, months, waste, addOf, topCodes, qsCodes, orphanCodes, budgetOf, committedOf, stockOf, plannedOf, budgetTotal, committed, stockTotal, poTotal, payLines, lines, stage,
@@ -71,6 +87,8 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
     acctGroups, qsRows: qsCodes.filter(c => shown(num(tenders[c]), budgetOf(c), ...months.map(m => num((additions[m] || {})[c])))),   // QS ดูฝั่งงบอย่างเดียว: ราคาเดิม · งานเพิ่มเดือนใดเดือนหนึ่ง · งบรวม
     rows: acctCodes.map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })),   // รหัสงบติดลบก็เป็นแถว (ผู้ใช้ยืนยัน 2026-12-15: งบรวม 201,000)
     itemCount: sum(po, p => itemsOf(p).length),
+    // imBudgetOf: แถวที่ขึ้นเพราะเงินในงวดอย่างเดียว (ซ่อน/ไม่อยู่ในรายการ) ไม่ดึงงบกลับมา
+    imMonths, imCell, imRows, imBudgetOf: (c) => [...topCodes, ...orphanCodes].includes(c) ? budgetOf(c) : 0, imZero: [...imZeroSet], imMonthTotal: (mk) => r2(sum(Object.keys(imCells), c => (imCells[c] || {})[mk] || 0)),
   };
 }
 module.exports = { createOracle, r2, addDays, today };
