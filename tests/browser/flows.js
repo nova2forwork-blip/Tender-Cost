@@ -60,5 +60,41 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     const c = page.locator("tr", { hasText: "511010" }).first().locator('input[inputmode="decimal"]').first(); await c.click(); await c.fill("5000"); await c.press("Tab");
     await page.locator("button", { hasText: /บันทึก/ }).first().click(); await page.waitForTimeout(400); ok("บอกว่าไม่มีสิทธิ์", await seen(/ไม่มีสิทธิ์บันทึกส่วนนี้/));
   });
+  // เดือนที่บันทึกยอดรวมไว้ก่อนมีคอลัมน์ (คอลัมน์ระดับโครงการแบบเก่า): จอแสดงในช่องล็อก "อื่น ๆ" และกดบันทึกแล้วยอดต้องอยู่ครบ
+  // (เดิมจอขึ้น 0 แล้วบันทึกทับเป็น 0 — งบทุกฝ่ายลดลงเงียบ ๆ)
+  await run("QS ยอดก่อนแยกคอลัมน์", "qs", {}, async ({ page, kv, project }) => {
+    await page.evaluate((c) => { const cols = [{ id: "k1", name: "Col one" }, { id: "k2", name: "Col two" }];
+      window.__KV["tcs-additions-p1"] = { $columns: cols, "2026-10": { $saved: true, "511010": 50000.1, [c]: -50000 }, "2026-11": { $saved: true, $columns: cols, "511010": 30000, "511010:k1": 20000, "511010:k2": 10000 } }; }, CODE);
+    await project(); await page.getByText("รายการเพิ่มรายเดือน").click(); await page.locator("[data-month='2026-10']").first().click(); await page.waitForTimeout(250);
+    const oct = async () => (await kv("tcs-additions-p1"))["2026-10"], other = async (c) => (await page.locator(`[data-qsm-other='${c}']`).innerText()).trim();
+    const edit = () => page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click(), save = () => page.locator("button", { hasText: /^\s*บันทึก/ }).first().click().then(() => page.waitForTimeout(300));
+    const keeps = async (n, a, b) => { const o = await oct(); ok(n, o["511010"] === a && o[CODE] === b, JSON.stringify(o)); };
+    ok("ช่องอื่น ๆ: ยอดเก่า 50,000.10 และติดลบ -50,000.00", (await other("511010")).startsWith("50,000.10") && (await other(CODE)).startsWith("-50,000.00"), `${await other("511010")} · ${await other(CODE)}`);
+    await edit(); await save(); await keeps("แก้ไข → บันทึกไม่พิมพ์: ยอดเก่าอยู่ครบ", 50000.1, -50000);
+    await edit(); await save(); await keeps("บันทึกซ้ำรอบสอง: ไม่บวกเบิ้ล", 50000.1, -50000);
+    await edit(); const c1 = page.locator("tr[data-qsm-row='511010'] input").first(); await c1.fill("0.2"); await c1.press("Tab"); await save();
+    await keeps("พิมพ์ Col one 0.20: ยอดเก่า + คอลัมน์ ปัดสตางค์ (50,000.30 ไม่ใช่ 50,000.2999…)", 50000.3, -50000);
+    ok("หลังบันทึก ช่องอื่น ๆ ยังเป็นยอดเก่า", (await other("511010")).startsWith("50,000.10"), await other("511010"));
+    await edit(); await save(); await keeps("บันทึกซ้ำหลังมีค่าคอลัมน์: ไม่บวกเบิ้ล", 50000.3, -50000);
+    await edit(); await page.locator("th", { hasText: "Col one" }).first().locator("button").click(); await page.locator("[data-ui-ok]").click(); await page.waitForTimeout(150); await save();
+    await keeps("ลบคอลัมน์ที่มีค่า (Col one): ค่าคอลัมน์ออก ยอดเก่าอยู่", 50000.1, -50000);
+    await edit(); await page.locator("button", { hasText: "+ เพิ่มรายการ" }).click(); await page.getByPlaceholder("ชื่อ เช่น CC#17").fill("Col three"); await page.keyboard.press("Enter"); await save();
+    const o = await oct(); ok("เพิ่มคอลัมน์ Col three: ยอดเก่าอยู่ครบ", o["511010"] === 50000.1 && o[CODE] === -50000 && (o.$columns || []).map(c => c.name).join() === "Col two,Col three", JSON.stringify(o));
+    // รายการย่อยแรกของแถวที่มียอดเก่า: ยอดทั้งแถวย้ายไปอยู่ "รายการเดิม" ไม่หาย
+    await edit(); await page.locator("tr[data-qsm-row='511010'] button", { hasText: "รายการย่อย" }).click(); await page.getByPlaceholder(/ชื่อรายการย่อย/).fill("Sub A"); await page.keyboard.press("Enter"); await page.waitForTimeout(150); await save();
+    const o2 = await oct(), seed = ((await kv("tcs-extra-p1")) || []).find(e => e.parentCode === "511010" && e.code in o2);
+    ok("เพิ่มรายการย่อยแรกให้แถวที่มียอดเก่า: ยอดอยู่ครบ", o2["511010"] === 50000.1 && seed && o2[seed.code] === 50000.1, JSON.stringify(o2));
+    await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
+    ok("เดือนปกติ (พ.ย.) ไม่ขึ้นคอลัมน์อื่น ๆ", await page.locator("[data-qsm-other-head]").count() === 0);
+  });
+  // อีกเครื่องบันทึกเดือนเดียวกันแทรกระหว่างเราแก้ (Col two 7): ค่าหลังรวม = ยอดเก่า + คอลัมน์ของทั้งสองเครื่อง
+  await run("QS ยอดก่อนแยกคอลัมน์ + อีกเครื่องบันทึกแทรก", "qs", {}, async ({ page, kv, project }) => {
+    await page.evaluate(() => { window.__KV["tcs-additions-p1"] = { $columns: [{ id: "k1", name: "Col one" }, { id: "k2", name: "Col two" }], "2026-10": { $saved: true, "511010": 50000.1 } }; });
+    await project(); await page.getByText("รายการเพิ่มรายเดือน").click(); await page.locator("[data-month='2026-10']").first().click(); await page.waitForTimeout(250);
+    await page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click(); const c1 = page.locator("tr[data-qsm-row='511010'] input").first(); await c1.fill("0.2"); await c1.press("Tab");
+    await page.evaluate(() => { window.__KV["tcs-additions-p1"]["2026-10"] = { $saved: true, "511010": 50007.1, "511010:k2": 7 }; });
+    await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(300);
+    const o = (await kv("tcs-additions-p1"))["2026-10"]; ok("รวมสองเครื่อง: 50,000.10 + 0.20 + 7 = 50,007.30", o["511010"] === 50007.3 && o["511010:k1"] === 0.2 && o["511010:k2"] === 7, JSON.stringify(o));
+  });
   await browser.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e.stack); process.exit(2); });

@@ -115,6 +115,12 @@ const fx = { id: "FX", date: dayOff(-120), status: "PO Issued", paymentType: "cr
   items: [{ id: "i1", code: "511045", amount: "1000", rounds: [{ id: "r1", planDate: dayOff(-100), actualDate: dayOff(-90), actualAmount: "300" }, { id: "r2", planDate: "", actualDate: dayOff(-10), actualAmount: "200" }] }] };
 const got = A.poPayLines(fx).map(l => [l.amount, l.status, !!l.short, l.received].join()).join("|");
 rule("รับของไม่ครบ → แยก จ่ายแล้ว / รอจ่าย / รอรับของ", got === "300,paid,false,true|200,pending,false,true|500,pending,true,false" && A.poPaidAmount(fx) === 300, { got });
+// สองเครื่องแก้เดือนเดียวกันพร้อมกัน (เดือนที่มียอดก่อนแยกคอลัมน์ 50,000): เรากรอก k1 = 20 อีกเครื่องกรอก k2 = 7
+// ค่าหลังรวมมีคอลัมน์ปนกัน → ยอดเดือน = 50,000 + 20 + 7 โดยคิดยอดเก่าจากค่าที่เราเขียน (ref)
+{ const cols = [{ id: "k1" }, { id: "k2" }], ours = { $columns: cols, m: { 511010: 50020, "511010:k1": 20 } }, merged = { $columns: cols, m: { 511010: 50020, "511010:k1": 20, "511010:k2": 7 } };
+  rule("รวมสองเครื่อง: ยอดก่อนแยกคอลัมน์ไม่หาย", A.rollupAdditions(merged, [], ours).m[511010] === 50027, A.rollupAdditions(merged, [], ours).m);
+  rule("roll-up ข้อมูลชุดเดียว (ไม่มี ref): ยอดเดิม", A.rollupAdditions(ours).m[511010] === 50020, A.rollupAdditions(ours).m);
+  rule("ยอดเก่า + คอลัมน์ ปัดสตางค์", A.monthColsTotal(50000.1, { "a:k1": 0.2 }, "a", cols) === 50000.3, A.monthColsTotal(50000.1, { "a:k1": 0.2 }, "a", cols)); }
 
 Object.entries(fails).forEach(([k, f]) => console.log(`  ✗ ${k}  ×${f.n}/${checks[k]}  ${JSON.stringify(f.ex[0]).slice(0, 300)}`));
 const total = Object.keys(checks).length, bad = Object.keys(fails).length;

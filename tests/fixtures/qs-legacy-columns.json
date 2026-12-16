@@ -1,0 +1,16 @@
+{
+  "name": "Fixed: QS legacy month under columns",
+  "tenders": { "$saved": true, "511010": 1000000, "511020": 200000, "511045": 100000 },
+  "additions": {
+    "$columns": [ { "id": "k1", "name": "Col one" }, { "id": "k2", "name": "Col two" } ],
+    "2026-09": { "$saved": true, "511020": -50000.25 },
+    "2026-10": { "$saved": true, "511010": 50000, "511045": 1500, "511045:k1": 500 },
+    "2026-11": { "$saved": true, "$columns": [ { "id": "k1", "name": "Col one" }, { "id": "k2", "name": "Col two" } ],
+                 "511010": 30000, "511010:k1": 20000, "511010:k2": 10000 }
+  },
+  "extra": [], "hidden": [], "plans": [], "po": [
+    { "id": "LC1", "date": "2026-10-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-LC1" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "l1", "code": "511010", "amount": "40000", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-20", "planAmount": "40000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}
