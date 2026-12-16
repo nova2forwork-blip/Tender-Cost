@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.029";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.030";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.030", date: "2026-12-16", th: ["QS ตาราง \"รายการเพิ่มรายเดือน\" บนมือถือ (จอแคบกว่า 768px): ตรึงแค่ Acc. Code — Group, Account Name และยอดก่อนหน้าเลื่อนไปกับตัวเลข เลื่อนขวาแล้วเห็นคอลัมน์รายการ, เพิ่มเดือนนี้ และรวมสะสมได้ (เดิม 4 ช่องที่ตรึงบังตัวเลขทุกช่อง) · จอคอมเหมือนเดิม"],
+    en: ["QS \"Monthly additions\" table on phones (narrower than 768px): only Acc. Code stays pinned — Group, Account Name and Previous scroll with the figures, so the item columns, Add this month and Total are readable when you scroll right (the 4 pinned columns used to cover every figure) · desktop unchanged"] },
   { v: "1.0.029", date: "2026-12-16", th: ["QS รายการเพิ่มรายเดือน: เดือนที่บันทึกยอดไว้ก่อนแยกคอลัมน์ ยอดเดิมขึ้นในคอลัมน์ล็อก \"อื่น ๆ / รายการย่อย\" (ตัวเลขเดียวกับ Excel) และนับในการ์ด/ท้ายตาราง — เดิมจอขึ้น 0","กดแก้ไขแล้วบันทึกเดือนแบบนี้ ยอดเดิมไม่หายแล้ว (เดิมถูกลบเป็น 0 งบทุกฝ่ายลดลง) รวมถึงตอนเพิ่ม/ลบคอลัมน์ เพิ่มรายการย่อยแรก และตอนอีกเครื่องบันทึกเดือนเดียวกันพร้อมกัน"],
     en: ["QS Monthly additions: in a month saved before it used columns, the earlier amount now shows in a read-only \"Other / sub-items\" column (same figure as Excel) and counts in the cards and table total — it used to show 0","Editing and saving such a month no longer deletes that amount (it used to drop to 0 and lower every department's budget), also when adding/removing a column, adding the first sub-item, or when another device saves the same month at the same time"] },
   { v: "1.0.028", date: "2026-12-16", th: ["จัดซื้อ ตาราง \"รายการของเข้ารายเดือน\" และชีต Excel เดียวกัน: เงินในงวดของรายการที่ยอดสั่งเป็น 0 ไม่หายแล้ว — รหัสขึ้นแถวพร้อมป้ายส้ม \"ยอดสั่ง 0\" ให้ตรวจ PO และนับรวมในแถว TOTAL (เดิมทั้งแถวและยอดหายเงียบ)","ฟอร์ม PO/แผน: ยอดสั่งที่ปัดสตางค์แล้วเป็น 0.00 (เช่น 0.004) บันทึกไม่ได้ เหมือนยอด 0"],

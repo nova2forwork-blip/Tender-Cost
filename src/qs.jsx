@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ACCOUNTS, GROUPS, T, UnsavedGuard, WASTE_LBL, _LANG, buildCombinedBudget, codeText, extraCodeError, monthColsTotal, OTHER_COL_LABEL, roundCents, historyEntry, renameProjectCode, fmt, fmt0, fmtK, fmtZ, hiddenSafeForPO, inThai, leaveIfDirty, monthAddValue, monthRowBreakdown, qsRowShown, qsMonthRowShown, monthShortLabel, t, todayStr, uiAlert, uiConfirm, uid, wasteOf, withWaste } from "./core.jsx";
 import { exportQSMonthExcel } from "./excel.js";
-import { BottomNav, CurrencyControl, GroupFilter, Ico, MoneyInput, SearchInput, Shell, StatCard, effRate, evalMoney, usdLine, useIsPhone } from "./ui.jsx";
+import { BottomNav, CurrencyControl, GroupFilter, Ico, MoneyInput, SearchInput, Shell, StatCard, effRate, evalMoney, usdLine, useIsPhone, useMedia } from "./ui.jsx";
 
 // ─── QS View ─────────────────────────────────────────────────────────────────
 function QSView({ project, updateProject, tenderCosts, saveTenders, poEntries = [], savePO, incomingPlan = [], saveIncomingPlan, additions, saveAdditions, extraItems, saveExtraItems, hiddenAccounts, saveHiddenAccounts, onBack, onHome, onDept, syncedAt, syncing, session, onLogout, onExport, runExportFn, setEditMode }) {
@@ -688,10 +688,19 @@ const qsFrzSpan3 = (bg, z = 3) => ({
   position: "sticky", left: 0, width: QSF_SPAN3, minWidth: QSF_SPAN3, maxWidth: QSF_SPAN3, background: bg, zIndex: z,
   boxShadow: "3px 0 5px -2px rgba(15,23,42,0.13)",
 });
+// จอ < 768px: ตรึงแค่ Acc. Code แบบ .im-table จัดซื้อ — 4 ช่องกว้าง 708px แต่กล่องที่จอ 390 กว้าง ~332px จึงบังตัวเลขทุกช่อง
+// ช่องอื่นคง sticky (หัว/ท้ายตารางยังติดบน-ล่าง) แต่ left:auto และ z ต่ำกว่า Acc. Code ให้เลื่อนลอดใต้ได้ (screens.js "QS ตารางรายเดือน")
+const QSF_NARROW_MQ = "(max-width: 767px)";
+const QSF_EDGE = "3px 0 5px -2px rgba(15,23,42,0.13)";
+const qsFrzNarrow = (i, bg, z = 3) => i === 0 ? { ...qsFrz(0, bg, z), boxShadow: QSF_EDGE }
+  : { position: "sticky", left: "auto", width: QSF_W[i], minWidth: QSF_W[i], maxWidth: QSF_W[i], background: bg, zIndex: z === 7 ? 4 : 1 };
+const qsFrzSpan3Narrow = (bg, z = 3) => ({ ...qsFrzSpan3(bg, z), left: "auto", boxShadow: "none" });
 // แถวรวมด้านล่าง: ตรึงไว้ (sticky bottom) ไม่ต้องเลื่อนลงไปดู
 const QSF_FOOT = { position: "sticky", bottom: 0, zIndex: 5, background: "#eef2f7" };
 function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAddExtra, onDeleteExtra, hiddenAccounts, setEditMode, project, registerMonthExport }) {
   const usdRate = effRate(project);  // อัตราแลกเปลี่ยน บาท/USD (0 = ปิดแสดง $)
+  const narrow = useMedia(QSF_NARROW_MQ);
+  const frz = narrow ? qsFrzNarrow : qsFrz, frzSpan3 = narrow ? qsFrzSpan3Narrow : qsFrzSpan3;
   const thisMonth = todayStr().slice(0,7);
   const months = Object.keys(additions).filter(k=>!k.startsWith("$")).sort();
   const [month, setMonth] = useState(months.length ? months[months.length-1] : thisMonth);
@@ -1485,21 +1494,21 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
       <div style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,overflow:"hidden"}}>
         <div className="mscroll">
         {/* กว้างเต็มกล่องเสมอ (เดิม max-content → คอลัมน์น้อยแล้วเหลือที่ว่างขาวด้านข้าง แถวสีสลับจบไม่เท่ากัน) */}
-        <table ref={mTableRef} style={{minWidth:"100%", width: isMultiCol ? "max-content" : "100%", borderCollapse:"collapse", fontSize:13}}>
+        <table ref={mTableRef} data-qs-month-table style={{minWidth:"100%", width: isMultiCol ? "max-content" : "100%", borderCollapse:"collapse", fontSize:13}}>
           <thead>
             {isMultiCol ? (
               <>
                 <tr ref={mHead1Ref} style={{background:"#f8fafc"}}>
-                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="code"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...qsFrz(0,"#f8fafc",7)}}>
+                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="code"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...frz(0,"#f8fafc",7)}}>
                     <span onClick={()=>handleSort("code")} style={{cursor:"pointer",userSelect:"none"}}>Acc. Code{sortKey==="code"?(sortDir===1?" ▲":" ▼"):""}</span>
                   </th>
-                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="group"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...qsFrz(1,"#f8fafc",7)}}>
+                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="group"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...frz(1,"#f8fafc",7)}}>
                     <span onClick={()=>handleSort("group")} style={{cursor:"pointer",userSelect:"none"}}>Group{sortKey==="group"?(sortDir===1?" ▲":" ▼"):""}</span>
                   </th>
-                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="name"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...qsFrz(2,"#f8fafc",7)}}>
+                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"left",color:sortKey==="name"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...frz(2,"#f8fafc",7)}}>
                     <span onClick={()=>handleSort("name")} style={{cursor:"pointer",userSelect:"none"}}>Account Name{sortKey==="name"?(sortDir===1?" ▲":" ▼"):""}</span>
                   </th>
-                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"right",color:sortKey==="before"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...qsFrz(3,"#f8fafc",7)}}>
+                  <th rowSpan={2} style={{padding:"11px 16px",textAlign:"right",color:sortKey==="before"?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap", ...frz(3,"#f8fafc",7)}}>
                     <span onClick={()=>handleSort("before")} style={{cursor:"pointer",userSelect:"none"}}>{t("ยอดก่อนหน้า","Previous")}{sortKey==="before"?(sortDir===1?" ▲":" ▼"):""}</span>
                   </th>
                   <th rowSpan={2} style={{padding:"11px 16px",textAlign:"center",width:20,color:T.textMuted,borderBottom:`1px solid ${T.cardBorder}`}}>+</th>
@@ -1551,7 +1560,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                   {label:"", key:null, width:20},
                 ].map(({label,key,align,width},idx)=>(
                   <th key={idx}
-                    style={{padding:"11px 16px",textAlign:align||"left",color:key&&sortKey===key?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:label.length>2?0.8:0,textTransform:label.length>2?"uppercase":"none",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap",...(width?{width}:{}),...(idx<4?qsFrz(idx,"#f8fafc",7):{})}}>
+                    style={{padding:"11px 16px",textAlign:align||"left",color:key&&sortKey===key?T.blue:T.textMuted,fontWeight:600,fontSize:12,letterSpacing:label.length>2?0.8:0,textTransform:label.length>2?"uppercase":"none",borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap",...(width?{width}:{}),...(idx<4?frz(idx,"#f8fafc",7):{})}}>
                     {key==="add" ? (
                       <div style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
                         <span onClick={()=>handleSort("add")} style={{cursor:"pointer",userSelect:"none"}}>{label}{sortKey==="add"?(sortDir===1?" ▲":" ▼"):""}</span>
@@ -1588,7 +1597,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                 <Fragment key={r.code}>
                   <tr data-qsm-row={r.code} data-group={r.group} onClick={()=>hasKids && setRowCollapsed(c=>({...c,[r.code]:!c[r.code]}))}
                       style={{background:i%2===0?T.card:"#fafbfd",borderBottom:(hasKids&&!isCollapsed)||subFor===r.code?"none":"1px solid #f1f5f9",cursor:hasKids?"pointer":"default"}}>
-                    <td style={{padding:"10px 16px",color:T.blue,fontVariantNumeric:"tabular-nums",fontSize:13,fontWeight:500, ...qsFrz(0,rowBg)}}>
+                    <td style={{padding:"10px 16px",color:T.blue,fontVariantNumeric:"tabular-nums",fontSize:13,fontWeight:500, ...frz(0,rowBg)}}>
                       {hasKids && (
                         <span title={isCollapsed?t("ขยายรายการย่อย","Expand sub-items"):t("ย่อรายการย่อย","Collapse sub-items")}
                           style={{color:T.textMuted,fontSize:12,marginRight:6,verticalAlign:"middle",display:"inline-block"}}>
@@ -1597,10 +1606,10 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                       )}
                       {r.isExtra ? codeText(r.code) : r.code}
                     </td>
-                    <td style={{padding:"10px 16px", ...qsFrz(1,rowBg)}}>
+                    <td style={{padding:"10px 16px", ...frz(1,rowBg)}}>
                       {(i===0 || displayRows[i-1]?.group!==r.group) && <span data-group-chip style={{background:T.blueLight,color:T.blue,fontSize:12,padding:"2px 9px",borderRadius:6,fontWeight:600}}>{r.group}</span>}
                     </td>
-                    <td style={{padding:"10px 16px",color:T.textPrimary, ...qsFrz(2,rowBg)}}>
+                    <td style={{padding:"10px 16px",color:T.textPrimary, ...frz(2,rowBg)}}>
                       {r.name}
                       {r.isExtra && <span style={{marginLeft:7,fontSize:12,background:T.amberBg,color:T.amber,padding:"1px 8px",borderRadius:6,fontWeight:600}}>{t("งานเพิ่ม","Extra")}</span>}
                       {hasKids && <span style={{marginLeft:7,fontSize:12,background:T.greenBg,color:T.green,padding:"1px 8px",borderRadius:6,fontWeight:600}}>{kids.length} {t("รายการย่อย","sub-items")}</span>}
@@ -1611,7 +1620,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                         </button>
                       )}
                     </td>
-                    <td style={{padding:"8px 16px",textAlign:"right",color:cumBefore!==0?T.textPrimary:T.textMuted,fontVariantNumeric:"tabular-nums", ...qsFrz(3,rowBg)}} title={t(`ราคาเดิม + เผื่อเศษ ${WASTE_LBL} + ยอดเพิ่มของทุกเดือนก่อนหน้ารวมกัน`,`Baseline + ${WASTE_LBL} wastage + additions of all previous months`)}>{fmtZ(cumBefore)}{usdLine(cumBefore, usdRate)}</td>
+                    <td style={{padding:"8px 16px",textAlign:"right",color:cumBefore!==0?T.textPrimary:T.textMuted,fontVariantNumeric:"tabular-nums", ...frz(3,rowBg)}} title={t(`ราคาเดิม + เผื่อเศษ ${WASTE_LBL} + ยอดเพิ่มของทุกเดือนก่อนหน้ารวมกัน`,`Baseline + ${WASTE_LBL} wastage + additions of all previous months`)}>{fmtZ(cumBefore)}{usdLine(cumBefore, usdRate)}</td>
                     <td style={{textAlign:"center",color:T.cardBorder,fontSize:13}}>+</td>
                     {isMultiCol ? (
                       hasKids ? (
@@ -1686,9 +1695,9 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                     const subBg = isNewThisMonth ? T.greenBg : (i%2===0?T.card:"#fafbfd");
                     return (
                       <tr key={k.code} style={{background:subBg,borderLeft:`3px solid ${isNewThisMonth?T.green:"#e2e8f0"}`,borderBottom:(ki===kids.length-1 && subFor!==r.code)?"1px solid #f1f5f9":"none",transition:"background 0.2s"}}>
-                        <td style={{padding:"7px 16px 7px 27px",color:T.green,fontSize:13, ...qsFrz(0,subBg)}}>↳</td>
-                        <td style={qsFrz(1,subBg)}/>
-                        <td style={{padding:"7px 16px",color:T.green,fontSize:13,fontStyle:"italic", ...qsFrz(2,subBg)}}>
+                        <td style={{padding:"7px 16px 7px 27px",color:T.green,fontSize:13, ...frz(0,subBg)}}>↳</td>
+                        <td style={frz(1,subBg)}/>
+                        <td style={{padding:"7px 16px",color:T.green,fontSize:13,fontStyle:"italic", ...frz(2,subBg)}}>
                           {k.name}
                           {k.addedInMonth && (
                             isNewThisMonth ? (
@@ -1702,7 +1711,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                             )
                           )}
                         </td>
-                        <td style={{padding:"7px 16px",textAlign:"right",color:kCumBefore!==0?T.textPrimary:T.textMuted,fontVariantNumeric:"tabular-nums",fontSize:13, ...qsFrz(3,subBg)}}>{fmtZ(kCumBefore)}{usdLine(kCumBefore, usdRate)}</td>
+                        <td style={{padding:"7px 16px",textAlign:"right",color:kCumBefore!==0?T.textPrimary:T.textMuted,fontVariantNumeric:"tabular-nums",fontSize:13, ...frz(3,subBg)}}>{fmtZ(kCumBefore)}{usdLine(kCumBefore, usdRate)}</td>
                         <td style={{textAlign:"center",color:T.cardBorder,fontSize:13}}>+</td>
                         <td colSpan={isMultiCol ? columns.length+1+otherCol : 1} style={{padding:"7px 16px",textAlign:"right"}}>
                           {editingUnlocked ? (
@@ -1728,8 +1737,8 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                   {/* Inline "add sub-item" form for this row */}
                   {subFor===r.code && (
                     <tr style={{background:T.greenBg,borderBottom:"1px solid #f1f5f9"}}>
-                      <td style={qsFrz(0,T.greenBg)}/><td style={qsFrz(1,T.greenBg)}/>
-                      <td style={{padding:"7px 16px", ...qsFrz(2,T.greenBg)}}>
+                      <td style={frz(0,T.greenBg)}/><td style={frz(1,T.greenBg)}/>
+                      <td style={{padding:"7px 16px", ...frz(2,T.greenBg)}}>
                         <input className="input-base" value={subName} onChange={e=>setSubName(e.target.value)}
                           placeholder={t("ชื่อรายการย่อย เช่น Silicone Structure","Sub-item name e.g. Silicone Structure")} style={{width:"100%",fontSize:13}}
                           onKeyDown={e=>e.key==="Enter"&&handleAddSub(r.code)} autoFocus />
@@ -1749,8 +1758,8 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
           </tbody>
           <tfoot>
             <tr style={{background:"#eef2f7",borderTop:`2px solid ${T.textMuted}`}}>
-              <td colSpan={3} style={{padding:"14px 16px",color:T.textSecondary,fontSize:13,fontWeight:700, ...qsFrzSpan3("#eef2f7"), bottom:0, zIndex:6}}>{t("รวม","Total")} {filtered.length} {t("รายการ","items")}</td>
-              <td style={{padding:"14px 16px",textAlign:"right",color:T.textPrimary,fontVariantNumeric:"tabular-nums",fontWeight:700,fontSize:14, ...qsFrz(3,"#eef2f7"), bottom:0, zIndex:6}}>
+              <td colSpan={3} style={{padding:"14px 16px",color:T.textSecondary,fontSize:13,fontWeight:700, ...frzSpan3("#eef2f7"), bottom:0, zIndex:6}}>{t("รวม","Total")} {filtered.length} {t("รายการ","items")}</td>
+              <td style={{padding:"14px 16px",textAlign:"right",color:T.textPrimary,fontVariantNumeric:"tabular-nums",fontWeight:700,fontSize:14, ...frz(3,"#eef2f7"), bottom:0, zIndex:6}}>
                 {fmtZ(filtered.reduce((s,r)=>s+cumBeforeOf(r),0))}
                 {usdLine(filtered.reduce((s,r)=>s+cumBeforeOf(r),0), usdRate)}
               </td>
