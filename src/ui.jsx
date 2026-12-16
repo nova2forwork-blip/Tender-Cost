@@ -631,17 +631,18 @@ function LangToggle({ dark = true }) {
 
 // จอมือถือ (≤640px) — ใช้สลับตาราง ↔ การ์ด และแสดงแถบแท็บด้านล่าง (ต้องเปลี่ยน "โครงหน้า" ไม่ใช่แค่ CSS)
 const PHONE_MQ = "(max-width: 640px)";
-function useIsPhone() {
-  const get = () => (typeof window !== "undefined" && window.matchMedia) ? window.matchMedia(PHONE_MQ).matches : false;
+function useMedia(mq) {
+  const get = () => (typeof window !== "undefined" && window.matchMedia) ? window.matchMedia(mq).matches : false;
   const [v, setV] = useState(get);
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const m = window.matchMedia(PHONE_MQ); const f = () => setV(m.matches); f();
+    const m = window.matchMedia(mq); const f = () => setV(m.matches); f();
     if (m.addEventListener) m.addEventListener("change", f); else if (m.addListener) m.addListener(f);
     return () => { if (m.removeEventListener) m.removeEventListener("change", f); else if (m.removeListener) m.removeListener(f); };
-  }, []);
+  }, [mq]);
   return v;
 }
+const useIsPhone = () => useMedia(PHONE_MQ);
 
 // แถบแท็บด้านล่าง (มือถือเท่านั้น) — เมนูหลักของแผนกอยู่ใต้นิ้วโป้ง แทนแท็บด้านบน
 function BottomNav({ items }) {
@@ -1077,4 +1078,4 @@ function StatusPicker({ status, onChange, compact, disabled, disabledTitle }) {
   );
 }
 
-export { ErrorBoundary, Loader, SyncBadge, SearchInput, GroupFilter, ICON_PATHS, Ico, EMOJI_ICON, StatCard, usdLine, effRate, CurrencyControl, calcEval, fmtCalc, plainNum, CALC_MAX, prettyExpr, CalcStore, useCalcOpen, fabStyle, CalcFab, ScrollTopFab, TableTopButton, CalculatorPopup, LangToggle, PHONE_MQ, useIsPhone, BottomNav, DialogHost, FormStep, fmtDateInput, DateInput, TopBar, UserMenu, DEPT_STYLE, Shell, evalMoney, fmtMoneyInput, MoneyInput, AccountPicker, StatusPicker };
+export { ErrorBoundary, Loader, SyncBadge, SearchInput, GroupFilter, ICON_PATHS, Ico, EMOJI_ICON, StatCard, usdLine, effRate, CurrencyControl, calcEval, fmtCalc, plainNum, CALC_MAX, prettyExpr, CalcStore, useCalcOpen, fabStyle, CalcFab, ScrollTopFab, TableTopButton, CalculatorPopup, LangToggle, PHONE_MQ, useIsPhone, useMedia, BottomNav, DialogHost, FormStep, fmtDateInput, DateInput, TopBar, UserMenu, DEPT_STYLE, Shell, evalMoney, fmtMoneyInput, MoneyInput, AccountPicker, StatusPicker };

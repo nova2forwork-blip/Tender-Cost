@@ -100,6 +100,10 @@ const measure = () => {
         const m = await s.page.evaluate(measure);
         ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`); ok(`${tag}: ไม่มี undefined / NaN บนจอ`, !m.broken.length, m.broken.join(" | "));
         if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+        const PIN_390 = { baseline: "", inplan: "Acc. Code" };   // ตารางอื่นตรึงเท่าเดิม: ที่จอแคบรอบ 1.0.030 เปลี่ยนแค่ตาราง QS รายเดือน
+        if (key in PIN_390) { const got = await s.page.evaluate(() => [...document.querySelectorAll("table")].map(tb => [...(tb.querySelector("thead tr") || tb.querySelector("tr") || { children: [] }).children]
+          .filter(c => { const st = getComputedStyle(c); return st.position === "sticky" && st.left !== "auto"; }).map(c => c.innerText.replace(/[▲▼]/g, "").trim()).join("|")));
+          ok(`${tag}: ตารางตรึงคอลัมน์เท่าเดิม (${PIN_390[key] || "ไม่ตรึง"})`, got.length > 0 && got.every(x => x === PIN_390[key]), JSON.stringify(got)); }
         await s.page.screenshot({ path: path.join(SHOTS, `390-${lang}-${role}-${key}.png`) });
       } catch (e) { ok(`${tag}: กดแท็บได้`, false, e.message); }
       ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
@@ -140,6 +144,48 @@ const measure = () => {
     ok(`Excel ${screen}: มีชีตที่ขึ้นต้นด้วย "${title}"`, th.some(rows => String((rows[0] || [])[0] ?? "").startsWith(title)), th.map(rows => (rows[0] || [])[0]).join(" | "));
     ok(`Excel ${screen}: จออังกฤษได้ไฟล์ภาษาไทยเหมือนจอไทยทุกช่อง`, th.length > 0 && en.length === th.length && !diff.length, diff.slice(0, 3).join(" · ") || `ชีต ${en.length} / ${th.length}`);
     ok(`Excel ${screen}: หลัง Export จออังกฤษยังเป็นอังกฤษ`, after.en && !after.en.length, (after.en || []).join(" | "));
+  }
+
+  // 5) QS ตารางรายเดือน: เลื่อนไปที่ช่องตัวเลขแต่ละช่องแล้วต้องเห็นจริง ไม่โดนช่องที่ตรึงบัง (ตรึง 4 ช่อง 708px เคยบังทุกช่องที่จอ 390)
+  //    จอ < 768px ตรึงแค่ Acc. Code · จอคอมตรึง 4 ช่องเหมือนเดิม · ทุกเดือนในชิป ทั้งเดือนที่มีคอลัมน์รายการและเดือนช่องเดียว
+  const MONTHS = { "2026-10": { $saved: true, $columns: [{ id: "c1", name: "CC#1" }, { id: "c2", name: "CC#2" }], "511015:c1": "5000", "511015:c2": "3000", "511015": "8000" },
+    "2026-11": { $saved: true, $columns: [], "511010": "1000" } };
+  const monthKV = () => { const kv = KV(); return { ...kv, "tcs-additions-p1": { ...kv["tcs-additions-p1"], ...MONTHS } }; };
+  // ตรวจทั้งแถวแรกของตารางและแถวรวม (tfoot ติดล่างกล่อง ทับแถวตัวเลขได้) · edge = ขอบขวาของช่องที่ตรึงจริงช่องสุดท้าย (จอคอม 4 ช่อง, จอแคบ 1 ช่อง)
+  const probeMonth = () => {
+    const tb = document.querySelector("[data-qs-month-table]"); if (!tb) return null;
+    const box = tb.closest(".mscroll"), head = [...tb.querySelector("thead tr").children].slice(0, 4);
+    const pin = head.map(th => { const s = getComputedStyle(th); return s.position === "sticky" && s.left !== "auto"; });
+    box.scrollLeft = 0; const edge = Math.max(...head.filter((_, i) => pin[i]).map(th => th.getBoundingClientRect().right)), bad = [];
+    const rows = [["แถวแรก", tb.querySelector("tbody tr[data-qsm-row]"), 5], ["แถวรวม", tb.querySelector("tfoot tr"), 3]];
+    for (const [name, row, from] of rows) {
+      row.scrollIntoView({ block: "center" }); box.scrollLeft = 0;
+      [...row.children].slice(from).forEach((td, i) => {
+        box.scrollLeft += td.getBoundingClientRect().left - edge; const b = td.getBoundingClientRect(), bx = box.getBoundingClientRect();
+        const x = Math.min(b.left + b.width / 2, bx.right - 2), hit = document.elementFromPoint(x, b.top + b.height / 2);
+        if (x <= edge || !(hit && td.contains(hit))) bad.push(`${name} ช่องที่ ${i + from + 1} (${td.innerText.trim().slice(0, 20) || "ว่าง"}) โดน ${hit ? (hit.closest("td,th") || hit).innerText.trim().slice(0, 20) : "-"} บัง`);
+      });
+    }
+    const first = tb.querySelector("tbody tr[data-qsm-row]"); first.scrollIntoView({ block: "center" });
+    box.scrollLeft = 0; box.scrollLeft = first.children[5].getBoundingClientRect().left - edge;   // ภาพหน้าจอ: ช่องตัวเลขแรกชิดช่องที่ตรึง
+    return { pin, bad, cells: first.children.length, scrolls: box.scrollWidth > box.clientWidth + 1 };
+  };
+  for (const vp of [DESKTOP, PHONE]) for (const lang of ["th", "en"]) {
+    const tag = `${vp.name} ${lang} QS ตารางรายเดือน`, s = await openOr(tag, vp, lang, "qs", true, { __KV: monthKV() }); if (!s) continue; const p = s.page;
+    try {
+      if (vp === PHONE) await p.locator("[data-bnav='monthly']").click(); else await p.locator("button", { hasText: /^(รายการเพิ่มรายเดือน|Monthly additions)$/ }).first().click();
+      await p.waitForTimeout(300);
+      const months = await p.locator("[data-month]").evaluateAll(e => e.map(x => x.dataset.month));
+      ok(`${tag}: มีเดือนครบตามข้อมูลสมมติ`, Object.keys(MONTHS).every(m => months.includes(m)), months.join(", "));
+      for (const m of months) {
+        await p.locator(`[data-month='${m}']`).click(); await p.waitForTimeout(250);
+        const r = await p.evaluate(probeMonth);
+        ok(`${tag} ${m}: ตรึง ${vp === PHONE ? "แค่ Acc. Code" : "4 ช่องซ้าย"}`, r && r.pin.join() === (vp === PHONE ? "true,false,false,false" : "true,true,true,true"), r && r.pin.join());
+        ok(`${tag} ${m}: เลื่อนแล้วเห็นช่องตัวเลขทุกช่อง (แถวแรก + แถวรวม) ไม่โดนช่องที่ตรึงบัง`, r && r.cells > 5 && (vp !== PHONE || r.scrolls) && !r.bad.length, r && (r.bad.join(" | ") || `เลื่อนได้ ${r.scrolls}`));
+        await p.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-qs-monthly-${m}.png`) });
+      }
+    } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
   }
 
   await browser.close();
