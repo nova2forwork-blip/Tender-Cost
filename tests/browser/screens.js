@@ -4,7 +4,7 @@ const launch = require("./launch.js"), fs = require("fs"), path = require("path"
 const SHOTS = path.join(OUT, "screens"); fs.mkdirSync(SHOTS, { recursive: true });
 const NAME = "Alpha Tower";
 const PO1 = { id: "P1", date: "2026-09-02", status: "PO Issued", supplier: { name: "Alpha", poNumber: "TEST-1" }, paymentType: "credit", creditDays: 30, history: [],
-  items: [{ id: "i1", code: "511015", amount: "60000", pct: "60", store: "", rounds: [{ id: "r1", planDate: "2026-09-20", planAmount: "60000", actualDate: "", actualAmount: "" }] }] };
+  items: [{ id: "i1", code: "511015", amount: "60000", pct: "60", store: "5000", rounds: [{ id: "r1", planDate: "2026-09-20", planAmount: "60000", actualDate: "", actualAmount: "" }] }] };
 const KV = () => ({ "tcs-projects": [{ id: "p1", name: NAME, area: "1200", panels: "40", createdAt: "2026-09-01T00:00:00Z" }], "tcs-tenders-p1": { "511010": 111111, "511015": 200000, $saved: true },
   // เดือนที่บันทึกก่อนมีคอลัมน์ (คอลัมน์ระดับโครงการ) → แท็บรายเดือนขึ้นคอลัมน์ล็อก "อื่น ๆ" ให้ตรวจภาษาอังกฤษ/มือถือด้วย
   "tcs-additions-p1": { $columns: [{ id: "k1", name: "Col one" }], "2026-09": { $saved: true, "511010": 5000 } }, "tcs-extra-p1": [], "tcs-po-p1": [PO1], "tcs-hidden-p1": [], "tcs-inplan-p1": [] });

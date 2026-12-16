@@ -110,6 +110,9 @@ for (let n = 0; n < 1500; n++) {
     const stock = sum(po, p => sum(A.poItems(p).filter(it => it.code === c), it => num(it.store))), iss = usedBy(c, po), pl = usedBy(c, plans);
     rule("codeBalance: Balance Cost = งบ − Stock − PO · Pending PO = Balance Cost − แผน", !off(got.budget, b) && !off(got.stock, stock) && !off(got.committed, iss) && !off(got.planned, pl) && !off(got.variance, b - iss) && !off(got.balance, b - stock - iss) && !off(got.pending, b - stock - iss - pl), { c, got });
   });
+  const pb = A.projectBalance(sm.budget, po), st = sum(po, p => sum(A.poItems(p), it => num(it.store))), form = [{ amount: "1000.10", store: "200.20" }];
+  rule("งบคงเหลือทั้งโครงการ (การ์ดจัดซื้อ) = งบ − Stock − PO", !off(pb.budget, sm.budget) && !off(pb.stock, st) && !off(pb.committed, committed) && !off(pb.balance, sm.budget - st - committed), { pb, st, committed });
+  rule("ฟอร์ม PO ทั้งโครงการ: หักยอดและ Stock ของใบที่กำลังกรอก", !off(A.projectBalance(sm.budget, po, form).balance, pb.balance - 1200.3), {});
 }
 const fx = { id: "FX", date: dayOff(-120), status: "PO Issued", paymentType: "credit", creditDays: 60, supplier: { name: "Fx", poNumber: "FX-1" }, history: [],
   items: [{ id: "i1", code: "511045", amount: "1000", rounds: [{ id: "r1", planDate: dayOff(-100), actualDate: dayOff(-90), actualAmount: "300" }, { id: "r2", planDate: "", actualDate: dayOff(-10), actualAmount: "200" }] }] };

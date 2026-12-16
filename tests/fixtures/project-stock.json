@@ -1,0 +1,15 @@
+{
+  "name": "Fixed: project stock 380,000",
+  "usdRate": "36.5",
+  "tenders": { "$saved": true, "511010": 500000, "511015": 500000 },
+  "additions": {},
+  "extra": [], "hidden": [], "plans": [],
+  "po": [
+    { "id": "SA", "date": "2026-09-02", "status": "PO Issued", "supplier": { "name": "Alpha", "poNumber": "TEST-SA" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "a1", "code": "511010", "amount": "400000", "store": "30000",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-20", "planAmount": "400000", "actualDate": "", "actualAmount": "" } ] } ] },
+    { "id": "SB", "date": "2026-09-03", "status": "PO Issued", "supplier": { "name": "Beta", "poNumber": "TEST-SB" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "b1", "code": "511015", "amount": "200000", "store": "20000",
+                   "rounds": [ { "id": "r1", "planDate": "2026-09-21", "planAmount": "200000", "actualDate": "", "actualAmount": "" } ] } ] }
+  ]
+}
