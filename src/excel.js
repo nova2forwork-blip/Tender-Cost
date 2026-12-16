@@ -1,6 +1,6 @@
 // Tender Cost — สร้างไฟล์ Excel ทุกแผนก (ออกแบบเป็นภาษาไทยเสมอ)
 import * as XLSX from "xlsx-js-style";
-import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, qsRowShown, qsMonthRowShown, acctRowShown, isOverBudget, codeBalance, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, qsRowShown, qsMonthRowShown, acctRowShown, acctBalanceRows, isOverBudget, codeBalance, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
 
 // ─── Styling helper ─────────────────────────────────────────────────────────
 // Lays down a colored title bar (merged across every column), optional gray
@@ -572,7 +572,6 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
   const plansArr = Array.isArray(incomingPlan) ? incomingPlan : [];
   const acctList = exportAccountList(extraItems, hiddenSafeForPO(hiddenAccounts, poEntries), poEntries, plansArr);
   const nameOf   = (code) => acctList.find(a=>a.code===code)?.name || ACCOUNTS.find(a=>a.code===code)?.name || "";
-  const combinedB = buildCombinedBudget(tenderCosts, additions);
   const today = todayStr();
   const lateOf = (r) => !!(r.planDate && r.planDate < today && !r.actualDate);
   const mCell = {};
@@ -595,12 +594,14 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
   const cellOf = (code,mk) => mCell[code]?.[mk] || null;
   const cellTot = (c) => c ? (c.paid+c.recv+c.po+c.plan) : 0;
   // ยอดต่อรหัสจาก codeBalance (core) ปัดสตางค์แล้ว — Pending/Balance ไม่มีเศษ −0.00000000000011
-  const cbMemo = {}, cbOf = (code) => (cbMemo[code] = cbMemo[code] || codeBalance(code, { budget: combinedB[code], poEntries, plans: plansArr }));
+  //   แถวและยอดต่อรหัส: acctBalanceRows (core) ตัวเดียวกับตารางบนจอจัดซื้อ — รายการรหัส + codeBalance + กติกาแถว acctRowShown
+  const balRows = acctBalanceRows({ tenderCosts, additions, extraItems, hiddenAccounts, poEntries, plans: plansArr });
+  const cbByCode = Object.fromEntries(balRows.map(r => [r.code, r])), cbOf = (code) => cbByCode[code];
   const budgetOf = (c) => cbOf(c).budget, committedOf = (c) => cbOf(c).committed, plannedOf = (c) => cbOf(c).planned, stockOf = (c) => cbOf(c).stock;
   const takeoffOf = (code) => [...poEntries, ...plansArr].reduce((s,p)=>s+poItems(p).filter(it=>it.code===code).reduce((ss,it)=>ss+(parseFloat(it.takeoff)||0),0),0);
   // ทุกรหัสที่มีงบ (รวมงบติดลบ) / PO / Stock / แผน หรือมีของเข้า — เดิมใส่เฉพาะรหัสที่มีของเข้า รหัสที่มีงบแต่ยังไม่มี PO
   // หรือ PO ที่ยังไม่มียอดแผน/ยอดรับ จึงหาย และยอดรวม Tender Cost / Issue PO / Balance Cost ไม่ตรงหน้าสรุป
-  const mCodes = acctList.map(a => a.code).filter(c => acctRowShown({ budget: budgetOf(c), committed: committedOf(c), stock: stockOf(c), planned: plannedOf(c) })).sort();   // กติกาบัญชีกลาง (core)
+  const mCodes = balRows.map(r => r.code).sort();   // กติกาบัญชีกลาง (core)
   if (!mCodes.length || !mMonths.length) return;
   // เดือนละ 1 คอลัมน์ (ไม่แยก 3 ช่อง) — ในช่องใส่รายการแบบมีป้ายกำกับ จ่าย/รับ/รอเข้า/แผน
   // ช่วยให้ตารางไม่กว้างเกินเมื่อมีหลายเดือน (เช่น 2 ปี = 24 คอลัมน์ แทน 72)
@@ -643,16 +644,16 @@ function addIncomingMonthlySheet(wb, { project, poEntries, incomingPlan=[], tend
     const row = [xCode(code), nameOf(code), budget, takeoff, tkPct(code), stock, committed, cbOf(code).pending];
     let maxLines = 1;
     mMonths.forEach(mk => { const l=cellLines(cellOf(code,mk)); maxLines=Math.max(maxLines, l.length||1); row.push(l.length?l.join("\n"):"-"); });
-    row.push(mMonths.reduce((s,mk)=>s+cellTot(cellOf(code,mk)),0), cbOf(code).balance); // Balance Cost = Tender Cost − Stock − Issue PO
+    row.push(roundCents(mMonths.reduce((s,mk)=>s+cellTot(cellOf(code,mk)),0)), cbOf(code).balance); // Balance Cost = Tender Cost − Stock − Issue PO
     rows.push(row);
     lineCount[dataStart+ri] = maxLines;
   });
   const dataEnd = rows.length - 1;
-  const sumOf = (fn) => mCodes.reduce((s,c)=>s+fn(c),0);
+  const sumOf = (fn) => roundCents(mCodes.reduce((s,c)=>s+fn(c),0));   // แถว TOTAL ปัดสตางค์ (ตรงกับจอ)
   const totalArr = ["","TOTAL", sumOf(budgetOf), sumOf(takeoffOf), "-", sumOf(stockOf), sumOf(committedOf), sumOf(c=>cbOf(c).pending)];
   // แถว TOTAL: รวมยอดทั้งเดือนเป็นตัวเลขเดียว (ไม่แยกจ่าย/รอเข้า/แผน)
   mMonths.forEach(mk => totalArr.push(sumOf(c=>cellTot(cellOf(c,mk)))));   // ตัวเลข (เดิมเป็นข้อความ "12,345.00" / "-")
-  totalArr.push(mCodes.reduce((s,c)=> s + mMonths.reduce((ss,mk)=>ss+cellTot(cellOf(c,mk)),0), 0), sumOf(c=>cbOf(c).balance)); // Balance Cost = Tender − Stock − Issue PO
+  totalArr.push(roundCents(mCodes.reduce((s,c)=> s + mMonths.reduce((ss,mk)=>ss+cellTot(cellOf(c,mk)),0), 0)), sumOf(c=>cbOf(c).balance)); // Balance Cost = Tender − Stock − Issue PO
   rows.push(totalArr);
   const totalRow = rows.length - 1;
   lineCount[totalRow] = 1;
