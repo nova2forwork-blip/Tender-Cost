@@ -1,6 +1,8 @@
 name: check
 on:
+  # push เฉพาะ main: branch ที่เปิด PR ถูกตรวจผ่าน pull_request อยู่แล้ว (ref ต่างกัน concurrency จึงไม่ตัดรอบซ้ำ) · branch ไม่มี PR สั่งรันเองได้ทาง workflow_dispatch
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 concurrency:

@@ -250,15 +250,20 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 
 
     await visit("บัญชี", "accounting", async ({ page, text, card, sheets }) => {
       eq1("งบประมาณ", await card("งบประมาณ (QS)"), O.budgetTotal); eq1("ผูกพันแล้ว", await card("ผูกพันแล้ว"), O.committed); eq1("วางบิลแล้ว", await card("วางบิลแล้ว"), O.invoiced); eq1("ชำระแล้ว", await card("ชำระแล้ว"), O.paid);
-      const due = async (k) => { const t = await text(`[data-due=${k}]`, null); return t == null ? 0 : numOf(t.split("\n").find(x => x.includes("฿"))); };
+      // แผงต้องจ่าย/ชิปเกินงบ render พร้อมการ์ดหลังโหลดโครงการเสร็จ (App รอ projReadyId) → รอการ์ดขึ้นก่อน แล้ว count() = 0 คือไม่มีจริง ไม่ต้องรอ timeout ทีละจุด
+      await page.locator(".stat-card", { hasText: "ชำระแล้ว" }).first().waitFor();
+      const has = async (sel) => (await page.locator(sel).count()) > 0;
+      const due = async (k) => { if (!await has(`[data-due=${k}]`)) return 0; return numOf((await text(`[data-due=${k}]`)).split("\n").find(x => x.includes("฿"))); };
       eq1("ครบกำหนดเดือนนี้ (รวมค้าง)", await due("this"), O.dueNow); eq1("เตรียมเดือนหน้า", await due("next"), O.dueNext);
-      ok("ไม่ขึ้น 'เลยกำหนด' กับของที่ยังไม่รับ", !/เลยกำหนด/.test(await text("[data-pay-panel]")) || O.lines.some(l => l.status === "late"));
-      eq("ชิปหมวดเกินงบ", numOf(await text("[data-attention=over-budget] b", "0")), O.overCodes.length, 0);
+      ok("ไม่ขึ้น 'เลยกำหนด' กับของที่ยังไม่รับ", !(await has("[data-pay-panel]") && /เลยกำหนด/.test(await text("[data-pay-panel]"))) || O.lines.some(l => l.status === "late"));
+      eq("ชิปหมวดเกินงบ", await has("[data-attention=over-budget]") ? numOf(await text("[data-attention=over-budget] b")) : 0, O.overCodes.length, 0);
       if (O.acctGroups.length) sameSet("กราฟตามกลุ่ม: กลุ่มที่ขึ้นกราฟ", JSON.parse(await page.locator("[data-bars]").first().getAttribute("data-bars").catch(() => "[]")).map(d => d.group), O.acctGroups);
-      const tog = page.locator("[data-pay-panel] button", { hasText: /ดูว่าต้องจ่ายใคร/ });
+      const tog = page.locator("[data-pay-panel] button[aria-expanded]");   // ปุ่มเดียวกันทั้งเปิด/ปิด (ข้อความเปลี่ยนเป็น "ซ่อนรายการ")
       if (await tog.count()) { await tog.click(); await page.waitForTimeout(200);
         const secs = await page.locator("[data-pay-sec]").evaluateAll(e => Object.fromEntries(e.map(x => [x.dataset.paySec, parseFloat(x.dataset.secTotal)])));
-        eq("รายการต้องจ่ายตาม Supplier เดือนนี้ = การ์ด", secs.now ?? 0, O.dueNow, 0.02); eq("รายการต้องจ่ายตาม Supplier เดือนหน้า = การ์ด", secs.next ?? 0, O.dueNext, 0.02); await tog.click().catch(() => {}); }
+        eq("รายการต้องจ่ายตาม Supplier เดือนนี้ = การ์ด", secs.now ?? 0, O.dueNow, 0.02); eq("รายการต้องจ่ายตาม Supplier เดือนหน้า = การ์ด", secs.next ?? 0, O.dueNext, 0.02);
+        await tog.click(); await page.waitForTimeout(200);
+        ok("ปิดรายการต้องจ่ายได้ (ปุ่มเดิมกดซ้ำ)", await tog.getAttribute("aria-expanded") === "false" && await page.locator("[data-pay-sec]").count() === 0); }
       await page.locator("[data-acc-show=all]").click().catch(() => {}); await page.waitForTimeout(200);
       const rows = Object.fromEntries((await page.locator("[data-acc-table] tbody tr[data-acc-row]").evaluateAll(t => t.map(r => [r.dataset.accRow, [3, 4, 5].map(i => r.cells[i].innerText)]))));
       sameSet("จอบัญชี ตาราง Acc. Code: รหัสที่ขึ้นแถว", Object.keys(rows), O.rows.map(r => r.code));
