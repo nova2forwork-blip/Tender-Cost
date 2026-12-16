@@ -1,0 +1,115 @@
+{
+  "name": "Fixed: zero-order only",
+  "usdRate": "36.5",
+  "tenders": {
+    "$saved": true
+  },
+  "additions": {},
+  "extra": [],
+  "hidden": [],
+  "po": [
+    {
+      "id": "ZO1",
+      "date": "2026-10-02",
+      "status": "PO Issued",
+      "supplier": {
+        "name": "Hotel",
+        "poNumber": "TEST-ZO1"
+      },
+      "paymentType": "credit",
+      "creditDays": 30,
+      "history": [],
+      "items": [
+        {
+          "id": "k1",
+          "code": "511160",
+          "amount": "0",
+          "store": "",
+          "rounds": [
+            {
+              "id": "r1",
+              "planDate": "2026-10-25",
+              "planAmount": "5000",
+              "actualDate": "",
+              "actualAmount": ""
+            },
+            {
+              "id": "r2",
+              "planDate": "2026-11-25",
+              "planAmount": "2500",
+              "actualDate": "",
+              "actualAmount": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ZO2",
+      "date": "2026-10-03",
+      "status": "PO Issued",
+      "supplier": {
+        "name": "India",
+        "poNumber": "TEST-ZO2"
+      },
+      "paymentType": "credit",
+      "creditDays": 30,
+      "history": [],
+      "items": [
+        {
+          "id": "n1",
+          "code": "511180",
+          "amount": "0",
+          "store": "",
+          "rounds": [
+            {
+              "id": "r1",
+              "planDate": "2026-11-10",
+              "planAmount": "0.004",
+              "actualDate": "",
+              "actualAmount": ""
+            },
+            {
+              "id": "r2",
+              "planDate": "2026-11-20",
+              "planAmount": "0.004",
+              "actualDate": "",
+              "actualAmount": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "id": "ZP1",
+      "isPlan": true,
+      "date": "2026-11-01",
+      "status": "PO Issued",
+      "supplier": {
+        "name": "",
+        "poNumber": ""
+      },
+      "paymentType": "credit",
+      "creditDays": 30,
+      "history": [],
+      "items": [
+        {
+          "id": "m1",
+          "code": "511170",
+          "amount": "0.004",
+          "rounds": [
+            {
+              "id": "r1",
+              "planDate": "2026-12-20",
+              "planAmount": "800",
+              "actualDate": "",
+              "actualAmount": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

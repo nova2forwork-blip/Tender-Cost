@@ -1,6 +1,6 @@
 // Tender Cost — แผนกจัดซื้อ (รายการ PO, ฟอร์ม PO, แผนของเข้า, ติดตาม)
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, acctBalanceRows, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
+import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, incomingTable, incomingCellTotal, hasCents, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
 import { AccountPicker, BottomNav, CurrencyControl, DateInput, FormStep, Ico, MoneyInput, SearchInput, Shell, StatCard, StatusPicker, effRate, fmtMoneyInput, usdLine, useIsPhone } from "./ui.jsx";
 
 function PODetailModal({ po: rawPo, issues = [], onClose, onEdit, onDelete, onStatusChange, onChangePO, onOpenCode, session, usdRate=0, readOnly=false }) {
@@ -538,7 +538,7 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
   const list = Array.isArray(plans) ? plans : [];
   const pos = Array.isArray(poEntries) ? poEntries : [];
   const acctList = exportAccountList(extraItems, hiddenAccounts);
-  // ชื่อบัญชี: แถวตารางใช้ชื่อจาก acctBalanceRows (ตรง Excel รวมรหัสที่ถูกลบแต่ยังมี PO = "(รหัสนี้ไม่อยู่ในรายการแล้ว)")
+  // ชื่อบัญชี: แถวตารางใช้ชื่อจาก incomingTable (ตรง Excel รวมรหัสที่ถูกลบแต่ยังมี PO = "(รหัสนี้ไม่อยู่ในรายการแล้ว)")
   const nameOf = (code) => cbByCode[code]?.name || acctList.find(a => a.code === code)?.name || ACCOUNTS.find(a => a.code === code)?.name || "";
   const lbl = (d) => d ? new Date(d).toLocaleDateString(uiLocale(), { day: "numeric", month: "short", year: "2-digit" }) : "—";
   const planDates = (pl) => poRounds(pl).map(r => r.planDate).filter(Boolean).sort();
@@ -548,43 +548,17 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
   const [mSearch, setMSearch] = useState("");            // ค้นหาในตารางของเข้ารายเดือน (Acc. Code/ชื่อ)
   const [mSort, setMSort] = useState({ key: "code", dir: "asc" }); // เรียงตามหัวคอลัมน์
 
-  // ── รวมรายการของเข้า แยกที่มา: จริง(รับแล้ว/PO) vs แผน — เดือนไหนมีทั้งคู่จะโชว์ 2 ค่า
-  const entries = [];
-  const lateOf = (r) => !!(r.planDate && r.planDate < today && !r.actualDate);
-  list.forEach(pl => poItems(pl).forEach(it => (it.rounds || []).forEach(r => {
-    const amt = parseFloat(r.planAmount) || 0; if (!amt) return;
-    entries.push({ code: it.code, mk: (r.planDate || pl.date || "").slice(0, 7), amount: amt, src: "plan", late: lateOf(r), received: false });
-  })));
-  pos.forEach(p => poItems(p).forEach(it => (it.rounds || []).forEach(r => {
-    if (roundReceived(r)) {
-      const amt = parseFloat(r.actualAmount) || 0; if (!amt) return;
-      entries.push({ code: it.code, mk: r.actualDate.slice(0, 7), amount: amt, src: "po", late: false, received: true });
-    } else {
-      // ยังไม่รับ = "PO รอเข้า" — ใช้ "ยอดของเข้าจริง" ถ้ากรอกไว้แล้ว (ตรงกับหน้ารายละเอียด) ไม่มีค่อยใช้ยอดแผน
-      const amt = parseFloat(r.actualAmount) || parseFloat(r.planAmount) || 0; if (!amt) return;
-      entries.push({ code: it.code, mk: (r.actualDate || r.planDate || p.date || "").slice(0, 7), amount: amt, src: "po", late: lateOf(r), received: false });
-    }
-  })));
-  const months = [...new Set(entries.map(e => e.mk).filter(Boolean))].sort();
-
-  // แต่ละช่องเก็บแยก: rec(รับแล้ว) / po(PO ยังไม่รับ) / plan(แผน) + ธง late
-  const cellMap = {};
-  entries.forEach(e => {
-    const c = (cellMap[e.code] = cellMap[e.code] || {});
-    const cell = (c[e.mk] = c[e.mk] || { rec: 0, po: 0, poLate: false, plan: 0, planLate: false });
-    if (e.received) cell.rec += e.amount;
-    else if (e.src === "po") { cell.po += e.amount; if (e.late) cell.poLate = true; }
-    else { cell.plan += e.amount; if (e.late) cell.planLate = true; }
-  });
+  // ── แถว + ยอดต่อรหัส + ช่องเดือน จาก incomingTable (core) ตัวเดียวกับชีต Excel "ของเข้ารายเดือน"
+  //    แถว = กติกาบัญชี หรือมีเงินในงวดเดือนใดเดือนหนึ่ง (ยอดสั่ง 0 ก็ขึ้น พร้อมป้าย "ยอดสั่ง 0")
+  const { rows: balRows, cells: cellMap, months } = incomingTable({ tenderCosts, additions, extraItems, hiddenAccounts, poEntries: pos, plans: list, today });
   const cellOf = (code, mk) => cellMap[code]?.[mk] || null;
-  const cellTot = (c) => c ? (c.rec + c.po + c.plan) : 0;
+  const cellTot = (c) => roundCents(incomingCellTotal(c));
   const rowTot = (code) => roundCents(months.reduce((s, mk) => s + cellTot(cellOf(code, mk)), 0));
   const colTot = (mk) => roundCents(shownCodes.reduce((s, c) => s + cellTot(cellOf(c, mk)), 0));   // ท้ายตารางปัดสตางค์ทุกช่อง
 
   // ── คอลัมน์ต้นทุน: Tender Cost / Stock / Balance Cost ────────────────────────
-  //    แถวและยอดต่อรหัสจาก acctBalanceRows (core) ตัวเดียวกับชีต Excel "ของเข้ารายเดือน": codeBalance ปัดสตางค์ +
+  //    แถวและยอดต่อรหัสจาก incomingTable (core) ตัวเดียวกับชีต Excel "ของเข้ารายเดือน": codeBalance ปัดสตางค์ +
   //    กติกาแถว acctRowShown (งบ · PO · Stock · แผน ไม่เป็น 0) — รหัสที่มีงบแต่ยังไม่มีของเข้าก็ขึ้นแถว TOTAL จึงเท่ากับ Excel/การ์ดงบ
-  const balRows = acctBalanceRows({ tenderCosts, additions, extraItems, hiddenAccounts, poEntries: pos, plans: list });
   const cbByCode = Object.fromEntries(balRows.map(r => [r.code, r])), cbOf = (code) => cbByCode[code];
   const codes = balRows.map(r => r.code);
   const budgetOf = (code) => cbOf(code).budget;
@@ -697,6 +671,8 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
                         {onOpenCode ? <button type="button" data-open-code={code} onClick={() => onOpenCode(code)} title={t("ดูคำสั่งซื้อของรหัสนี้","See orders in this code")}
                           style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: T.blue, fontWeight: 600, fontSize: 13, fontVariantNumeric: "tabular-nums", textDecoration: "underline", textUnderlineOffset: 2 }}>{codeText(code) || code}</button>
                           : codeText(code)}
+                        {cbOf(code).zeroOrder && <span data-im-zero title={t("มีรายการยอดสั่ง 0 แต่มีเงินในงวดของเข้า — ตรวจ PO","An item has order amount 0 but its rounds carry money — check the PO")}
+                          style={{ display: "block", marginTop: 3, width: "fit-content", fontSize: 11, fontWeight: 700, color: T.amber, background: "#fff6e6", border: `1px solid ${T.amber}`, borderRadius: 6, padding: "1px 6px" }}>⚠ {t("ยอดสั่ง 0","Order 0")}</span>}
                       </td>
                       <td className="im-name" data-im="name" style={{ ...cM, ...stickyBody1, color: T.textSecondary }}>{nameOf(code)}</td>
                       <td data-im="budget" style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(bud)}{bud ? usdLine(bud, usdRate) : null}</td>
@@ -710,16 +686,16 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
                         const c = cellOf(code, mk); const tot = cellTot(c);
                         return (
                           <td key={mk} data-im={"m:" + mk} style={{ ...nM, fontWeight: 600, color: tot ? T.textPrimary : T.textMuted }}>
-                            {!tot ? "-" : (<>
-                              {c.rec > 0 && <div style={{ color: T.green }}>{fmt(c.rec)}</div>}
-                              {c.po > 0 && <div style={{ color: c.poLate ? T.amber : T.textPrimary }}>{fmt(c.po)}{c.poLate ? " ⚠" : ""}</div>}
-                              {c.plan > 0 && <div style={{ color: c.planLate ? T.amber : T.red }}>{fmt(c.plan)} *{c.planLate ? "⚠" : ""}</div>}
+                            {!(c && [c.paid + c.recv, c.po, c.plan].some(v => hasCents(v))) ? "-" : (<>
+                              {hasCents(c.paid + c.recv) && <div style={{ color: T.green }}>{money(roundCents(c.paid + c.recv))}</div>}
+                              {hasCents(c.po) && <div style={{ color: c.poLate ? T.amber : T.textPrimary }}>{money(roundCents(c.po))}{c.poLate ? " ⚠" : ""}</div>}
+                              {hasCents(c.plan) && <div style={{ color: c.planLate ? T.amber : T.red }}>{money(roundCents(c.plan))} *{c.planLate ? "⚠" : ""}</div>}
                               {usdLine(tot, usdRate)}
                             </>)}
                           </td>
                         );
                       })}
-                      <td data-im="total" style={{ ...nM, fontWeight: 600, background: "#f6faf6", color: T.textPrimary }}>{rowTot(code) ? fmt(rowTot(code)) : "-"}{rowTot(code) ? usdLine(rowTot(code), usdRate) : null}</td>
+                      <td data-im="total" style={{ ...nM, fontWeight: 600, background: "#f6faf6", color: T.textPrimary }}>{money(rowTot(code))}{rowTot(code) ? usdLine(rowTot(code), usdRate) : null}</td>
                       <td data-im="balance" style={{ ...nM, fontWeight: 600, background: "#eaeef5", color: bpo < 0 ? T.red : T.textPrimary }}>{money(bpo)}{bpo ? usdLine(Math.abs(bpo), usdRate) : null}</td>
                     </tr>
                   );
@@ -735,8 +711,8 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
                   <td data-im="stock" style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(stockOf))}{sum(stockOf) ? usdLine(sum(stockOf), usdRate) : null}</td>
                   <td data-im="issue" style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(issuePOof))}{sum(issuePOof) ? usdLine(sum(issuePOof), usdRate) : null}</td>
                   <td data-im="pending" style={{ ...nM, fontWeight: 700, background: "#eef2f7", color: sum(balCostOf) < 0 ? T.red : T.textPrimary }}>{money(sum(balCostOf))}{sum(balCostOf) ? usdLine(Math.abs(sum(balCostOf)), usdRate) : null}</td>
-                  {months.map(mk => <td key={mk} data-im={"m:" + mk} style={{ ...nM, fontWeight: 650, background: "#e6ede6" }}>{colTot(mk) ? fmt(colTot(mk)) : "-"}{colTot(mk) ? usdLine(colTot(mk), usdRate) : null}</td>)}
-                  <td data-im="total" style={{ ...nM, fontWeight: 700, background: "#e6ede6" }}>{grand ? fmt(grand) : "-"}{grand ? usdLine(grand, usdRate) : null}</td>
+                  {months.map(mk => <td key={mk} data-im={"m:" + mk} style={{ ...nM, fontWeight: 650, background: "#e6ede6" }}>{money(colTot(mk))}{colTot(mk) ? usdLine(colTot(mk), usdRate) : null}</td>)}
+                  <td data-im="total" style={{ ...nM, fontWeight: 700, background: "#e6ede6" }}>{money(grand)}{grand ? usdLine(grand, usdRate) : null}</td>
                   <td data-im="balance" style={{ ...nM, fontWeight: 700, background: "#e2e8f2", color: sum(balPOof) < 0 ? T.red : T.textPrimary }}>{money(sum(balPOof))}{sum(balPOof) ? usdLine(Math.abs(sum(balPOof)), usdRate) : null}</td>
                 </tr>
               </tfoot>
@@ -924,7 +900,7 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
     // กันมูลค่าติดลบ (ทำให้ยอดคงเหลือ/งบเพี้ยน)
     if (form.items.some(it=>it.code && (parseFloat(it.amount)||0) < 0)) { uiAlert(t("มูลค่า PO ต้องไม่ติดลบ กรุณาแก้ไขก่อนบันทึก","PO value cannot be negative — please fix before saving")); return; }
     // บรรทัดที่กรอกไม่ครบ — เดิมถูกทิ้งเงียบ ๆ ตอนบันทึก (ถ้ามีบรรทัดอื่นที่ครบ) ตอนนี้แจ้งก่อน
-    const amtOf = (it) => parseFloat(it.amount) || 0;
+    const amtOf = (it) => roundCents(parseFloat(it.amount) || 0);   // ปัดสตางค์ก่อนเทียบ: 0.004 = ยอดสั่ง 0 (เงินในงวดจะไม่มีที่นับ)
     const lineNo = (it) => form.items.indexOf(it) + 1;
     const noAmt  = form.items.filter(it => it.code && !(amtOf(it) > 0));
     const noCode = form.items.filter(it => !it.code && amtOf(it) > 0);
