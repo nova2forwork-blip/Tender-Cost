@@ -1,6 +1,6 @@
 // Tender Cost — สร้างไฟล์ Excel ทุกแผนก (ออกแบบเป็นภาษาไทยเสมอ)
 import * as XLSX from "xlsx-js-style";
-import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, qsRowShown, acctRowShown, isOverBudget, codeBalance, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, OTHER_COL_LABEL, PAYMENT_LABEL, WASTE_LBL, WASTE_RATE, accountOf, roundCents, qsRowShown, qsMonthRowShown, acctRowShown, isOverBudget, codeBalance, buildCombinedBudget, exportAccountList, fmt, hiddenSafeForPO, itemSupplierName, monthAddValue, monthRowBreakdown, monthShortLabel, paymentStatus, poAmountForCode, takeoffPctOf, poItems, poNextDueDate, poNumbersLabel, poPaidAmount, poPayLines, poRounds, poTotal, roundPaid, roundReceived, todayStr, wasteOf, withWaste } from "./core.jsx";
 
 // ─── Styling helper ─────────────────────────────────────────────────────────
 // Lays down a colored title bar (merged across every column), optional gray
@@ -543,7 +543,7 @@ function exportQSMonthExcel(project, tenderCosts, additions, month, extraItems=[
     const monthTot = b.total;   // = ค่าหลักที่บันทึกไว้ ตรงกับ "รวมสะสม" และชีตสรุป
     const waste = wasteOf(baseline);
     const cum = baseline + waste + upto.reduce((s, m) => s + monthAddValue(additions, m, a.code), 0);
-    if (!qsRowShown({ baseline, budget: cum, monthAdds: [monthTot, ...vals] })) return;   // กติกา QS กลาง (ปัดสตางค์ก่อนเทียบ 0)
+    if (!qsMonthRowShown({ baseline, cumulative: cum, monthValues: [monthTot, ...vals] })) return;   // กติกา QS รายเดือนกลาง (core) ตัวเดียวกับปุ่ม "เฉพาะที่มีค่า" บนจอ
     rows.push([xCode(a.code), a.name, a.group, baseline, waste, ...vals, monthTot, cum, ...(U?[toUsd(cum,rate)]:[])]);
     rowGroups.push(a.group);
     vals.forEach((v, i) => { colTotals[i] += v; });
