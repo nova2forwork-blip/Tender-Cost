@@ -84,6 +84,11 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
     // ไฟล์ "Export เดือนนี้" ของ QS: ยอดสะสมถึงเดือนที่เลือก — แถวขึ้นเมื่อ ราคาเดิม · ยอดสะสมถึงเดือนนี้ · งานเพิ่มเดือนนี้ ไม่เป็น 0 หลังปัดสตางค์
     qsMonthRows: (m) => qsCodes.filter(c => shown(num(tenders[c]), num(tenders[c]) + waste(c) + sum(months.filter(x => x <= m), x => num((additions[x] || {})[c])), num((additions[m] || {})[c]),
       ...Object.keys(additions[m] || {}).filter(k => k.startsWith(c + ":")).map(k => num(additions[m][k])))),   // ยอดที่พิมพ์แยกคอลัมน์ในเดือนนี้ก็นับ (ผู้ใช้ยืนยัน 2026-12-15: ขึ้นเฉพาะเดือนที่มีการพิมพ์ยอด)
+    // ช่อง "อื่น ๆ / รายการย่อย" ของเดือน m (แบบ ก ผู้ใช้ยืนยัน 2026-12-16): ยอดที่บันทึกของรหัส ที่ไม่ได้พิมพ์ไว้ในคอลัมน์ใดของเดือนนั้น
+    // คอลัมน์ของเดือน = ที่ตั้งในเดือนนั้น ถ้าเดือนนั้นไม่ได้ตั้ง ใช้ชุดของโครงการ (ข้อมูลแบบเก่า) · ไม่มียอดที่บันทึก = ไม่มีส่วนเกิน
+    qsMonthOther: (m, c) => { const o = additions[m] || {}, cols = o.$columns ?? additions.$columns ?? [], typed = sum(cols, k => num(o[`${c}:${k.id}`]));
+      return c in o ? r2(num(o[c]) - typed) : 0; },
+    qsMonthHasCols: (m) => ((additions[m] || {}).$columns ?? additions.$columns ?? []).length > 0,
     acctGroups, qsRows: qsCodes.filter(c => shown(num(tenders[c]), budgetOf(c), ...months.map(m => num((additions[m] || {})[c])))),   // QS ดูฝั่งงบอย่างเดียว: ราคาเดิม · งานเพิ่มเดือนใดเดือนหนึ่ง · งบรวม
     rows: acctCodes.map(c => ({ code: c, budget: budgetOf(c), committed: committedOf(c) })),   // รหัสงบติดลบก็เป็นแถว (ผู้ใช้ยืนยัน 2026-12-15: งบรวม 201,000)
     itemCount: sum(po, p => itemsOf(p).length),

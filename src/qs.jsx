@@ -1,7 +1,7 @@
 // Tender Cost — แผนก QS (ราคาเดิม + รายการเพิ่มรายเดือน)
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ACCOUNTS, GROUPS, T, UnsavedGuard, WASTE_LBL, _LANG, buildCombinedBudget, codeText, extraCodeError, historyEntry, renameProjectCode, fmt, fmt0, fmtK, fmtZ, hiddenSafeForPO, inThai, leaveIfDirty, monthAddValue, monthRowBreakdown, qsRowShown, qsMonthRowShown, monthShortLabel, t, todayStr, uiAlert, uiConfirm, uid, wasteOf, withWaste } from "./core.jsx";
+import { ACCOUNTS, GROUPS, T, UnsavedGuard, WASTE_LBL, _LANG, buildCombinedBudget, codeText, extraCodeError, monthColsTotal, OTHER_COL_LABEL, roundCents, historyEntry, renameProjectCode, fmt, fmt0, fmtK, fmtZ, hiddenSafeForPO, inThai, leaveIfDirty, monthAddValue, monthRowBreakdown, qsRowShown, qsMonthRowShown, monthShortLabel, t, todayStr, uiAlert, uiConfirm, uid, wasteOf, withWaste } from "./core.jsx";
 import { exportQSMonthExcel } from "./excel.js";
 import { BottomNav, CurrencyControl, GroupFilter, Ico, MoneyInput, SearchInput, Shell, StatCard, effRate, evalMoney, usdLine, useIsPhone } from "./ui.jsx";
 
@@ -813,13 +813,15 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   // else the sum across that month's named columns (if the month uses them) —
   // else its own plain entered value. Mirrors the Baseline tab's rollup logic.
   const kidsAsOf = (code, m) => childrenOf(code).filter(k => !k.addedInMonth || k.addedInMonth <= m);
+  // ยอดที่ไม่อยู่ในคอลัมน์ใด คิดจากข้อมูลที่บันทึกไว้ (ไม่ใช่ร่าง) จึงคงที่ระหว่างแก้ — เพิ่ม/ลบคอลัมน์ในร่างแล้วยอดนี้ไม่หาย
+  const lockedOther = (code, m) => kidsAsOf(code, m).length ? 0 : monthRowBreakdown(additions, m, code, columnsOf(m)).other;
   const rowMonthValue = (code, m, draft) => {
     // ── ระหว่างแก้ไข (มี draft): คิดสด ๆ จากค่าที่พิมพ์ = ผลรวมรายการย่อย/คอลัมน์
     //    (คอลัมน์ที่ถูกลบออกจากร่างจะไม่ถูกนับ เพราะไม่อยู่ใน columns) ──
     if (draft) {
       const kids = kidsAsOf(code, m);
       if (kids.length) return kids.reduce((s,k)=>s+(parseFloat(draft[k.code])||0),0);
-      if (columns.length) return columns.reduce((s,c)=>s+(parseFloat(draft[`${code}:${c.id}`])||0),0);
+      if (columns.length) return monthColsTotal(lockedOther(code, m), draft, code, columns);
       return parseFloat(draft[code])||0;
     }
     // ── ข้อมูลที่บันทึกแล้ว: ค่าธรรมดา (code) คือ "ยอดรวมที่ roll-up ไว้แล้ว"
@@ -829,6 +831,11 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   };
 
   const monthTotal = (m) => allRows.reduce((s,r) => s + rowMonthValue(r.code, m), 0);
+  // ต้องขึ้น/ไม่ขึ้นตรงกับชีตรายเดือนใน Excel (audit "คอลัมน์ อื่น ๆ ขึ้นเฉพาะเดือน…") — แถวที่มีรายการย่อยก็นับ เพราะ Excel นับ
+  const otherShown = (code) => roundCents(rowMonthValue(code, month, draftAdd) - monthColsTotal(0, draftAdd, code, columns));
+  const hasOther = isMultiCol && allRows.some(r => otherShown(r.code) !== 0);
+  const otherCol = hasOther ? 1 : 0;
+  const otherTip = t("ยอดที่ไม่อยู่ในคอลัมน์ใด เช่นยอดที่บันทึกไว้ก่อนแยกคอลัมน์ หรือยอดรวมรายการย่อย — รวมอยู่ในยอดเดือนนี้แล้ว แก้ในช่องนี้ไม่ได้ ตัวเลขเดียวกับคอลัมน์นี้ใน Excel","Amount not in any column, e.g. saved before this month used columns, or the sub-items total — already in this month's total, read-only, same figure as this column in Excel");
 
   // Sum only top-level rows (accounts + standalone extras). Do NOT sum
   // Object.values(tenderCosts) directly — sub-item codes (EX-xxxx with a
@@ -954,7 +961,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
     allRows.forEach(r => {
       const kids = kidsAsOf(r.code, month);
       if (kids.length) merged[r.code] = kids.reduce((s,k)=>s+(parseFloat(merged[k.code])||0),0);
-      else if (columns.length) merged[r.code] = columns.reduce((s,c)=>s+(parseFloat(merged[`${r.code}:${c.id}`])||0),0);
+      else if (columns.length) merged[r.code] = monthColsTotal(lockedOther(r.code, month), merged, r.code, columns);
     });
     const clean = {};
     Object.entries(merged).forEach(([k,v]) => {
@@ -987,9 +994,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
     // รายการย่อยแรกของแถวที่มียอดอยู่แล้ว: ย้ายยอดเดิม (เดือนนี้ + เดือนหลังจากนี้ที่ยังไม่มีรายการย่อย)
     // ไปไว้ในรายการย่อย "รายการเดิม" — ยอดรวมทุกเดือนเท่าเดิม ไม่หายตอนบันทึก
     const firstKid = kidsAsOf(parentCode, month).length === 0;
-    const draftVal = columns.length
-      ? columns.reduce((s,c)=>s+(parseFloat(draftAdd[`${parentCode}:${c.id}`])||0),0)
-      : (parseFloat(draftAdd[parentCode])||0);
+    const draftVal = rowMonthValue(parentCode, month, draftAdd);
     const laterSaved = months.filter(m => m >= month && kidsAsOf(parentCode, m).length === 0 && monthAddValue(additions, m, parentCode) !== 0);
     if (firstKid && (draftVal !== 0 || laterSaved.length)) {
       const res = onAddExtra({ name:subName, parentCode, addedInMonth: month, seedName: t("รายการเดิม","Original item") });
@@ -1498,7 +1503,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                     <span onClick={()=>handleSort("before")} style={{cursor:"pointer",userSelect:"none"}}>{t("ยอดก่อนหน้า","Previous")}{sortKey==="before"?(sortDir===1?" ▲":" ▼"):""}</span>
                   </th>
                   <th rowSpan={2} style={{padding:"11px 16px",textAlign:"center",width:20,color:T.textMuted,borderBottom:`1px solid ${T.cardBorder}`}}>+</th>
-                  <th colSpan={columns.length+1} style={{padding:"9px 16px",textAlign:"center",color:T.textMuted,fontWeight:650,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`}}>
+                  <th colSpan={columns.length+1+otherCol} style={{padding:"9px 16px",textAlign:"center",color:T.textMuted,fontWeight:650,fontSize:12,letterSpacing:0.8,textTransform:"uppercase",borderBottom:`1px solid ${T.cardBorder}`}}>
                     + {t("เพิ่มเดือนนี้","Add this month")} · {monthShortLabel(month)}
                   </th>
                   <th rowSpan={2} style={{padding:"11px 16px",textAlign:"center",width:20,color:T.textMuted,borderBottom:`1px solid ${T.cardBorder}`}}>=</th>
@@ -1516,6 +1521,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                       </div>
                     </th>
                   ))}
+                  {hasOther && <th data-qsm-other-head title={otherTip} style={{padding:"6px 18px",textAlign:"right",color:T.textMuted,fontWeight:600,fontSize:12,borderBottom:`1px solid ${T.cardBorder}`,whiteSpace:"nowrap"}}>🔒 {t(OTHER_COL_LABEL,"Other / sub-items")}</th>}
                   <th style={{padding:"6px 10px",textAlign:"right",borderBottom:`1px solid ${T.cardBorder}`}}>
                     {editingUnlocked && (addColOpen ? (
                       <div style={{display:"flex",gap:4,alignItems:"center",justifyContent:"flex-end"}}>
@@ -1609,7 +1615,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                     <td style={{textAlign:"center",color:T.cardBorder,fontSize:13}}>+</td>
                     {isMultiCol ? (
                       hasKids ? (
-                        <td colSpan={columns.length+1} style={{padding:"8px 16px",textAlign:"right"}}>
+                        <td colSpan={columns.length+1+otherCol} style={{padding:"8px 16px",textAlign:"right"}}>
                           <div style={{width:"100%",padding:"7px 10px",textAlign:"right",fontVariantNumeric:"tabular-nums",background:T.amberBg,borderRadius:8,color:T.amber,fontWeight:650,fontSize:13}}>
                             {fmtZ(thisVal)}
                             {usdLine(thisVal, usdRate)}
@@ -1634,7 +1640,10 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                             )}
                           </td>
                         );
-                      }).concat(<td key="__addcol" aria-hidden="true" />)   /* ช่องใต้ปุ่ม "+ เพิ่มรายการ" ในหัวตาราง — ให้จำนวนช่องเท่ากับหัว (เดิมขาด 1 ช่อง คอลัมน์หลังจากนี้เลยเหลื่อม) */
+                      }).concat(hasOther ? [(() => { const ov = lockedOther(r.code, month); return (
+                        <td key="__other" data-qsm-other={r.code} title={otherTip} style={{padding:"8px 10px",textAlign:"right"}}>
+                          <div style={{width:104,marginLeft:"auto",padding:"7px 8px",textAlign:"right",fontVariantNumeric:"tabular-nums",fontSize:13,borderRadius:8, ...(ov!==0?{background:"#f1f5f9",color:T.textPrimary,fontWeight:700}:{color:T.textMuted})}}>{fmtZ(ov)}{usdLine(ov, usdRate)}</div>
+                        </td>); })()] : [], <td key="__addcol" aria-hidden="true" />)   /* ช่องใต้ปุ่ม "+ เพิ่มรายการ" ในหัวตาราง — ให้จำนวนช่องเท่ากับหัว (เดิมขาด 1 ช่อง คอลัมน์หลังจากนี้เลยเหลื่อม) */
                     ) : (
                       <td
                         onMouseDown={!hasKids?e=>onCellDown(i,0,e):undefined}
@@ -1695,7 +1704,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                         </td>
                         <td style={{padding:"7px 16px",textAlign:"right",color:kCumBefore!==0?T.textPrimary:T.textMuted,fontVariantNumeric:"tabular-nums",fontSize:13, ...qsFrz(3,subBg)}}>{fmtZ(kCumBefore)}{usdLine(kCumBefore, usdRate)}</td>
                         <td style={{textAlign:"center",color:T.cardBorder,fontSize:13}}>+</td>
-                        <td colSpan={isMultiCol ? columns.length+1 : 1} style={{padding:"7px 16px",textAlign:"right"}}>
+                        <td colSpan={isMultiCol ? columns.length+1+otherCol : 1} style={{padding:"7px 16px",textAlign:"right"}}>
                           {editingUnlocked ? (
                             <MoneyInput allowNegative value={draftAdd[k.code]??""} onChange={v=>setDraftAdd(d=>({...d,[k.code]:v}))}
                               style={{width:130,fontSize:13,background:kThisVal!==0?T.greenBg:T.bg}}/>
@@ -1725,7 +1734,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                           placeholder={t("ชื่อรายการย่อย เช่น Silicone Structure","Sub-item name e.g. Silicone Structure")} style={{width:"100%",fontSize:13}}
                           onKeyDown={e=>e.key==="Enter"&&handleAddSub(r.code)} autoFocus />
                       </td>
-                      <td colSpan={(isMultiCol ? 9+columns.length : 9)-3} style={{padding:"7px 16px",display:"flex",gap:6,justifyContent:"flex-end"}}>
+                      <td colSpan={(isMultiCol ? 9+columns.length+otherCol : 9)-3} style={{padding:"7px 16px",display:"flex",gap:6,justifyContent:"flex-end"}}>
                         <button className="btn-primary" style={{padding:"5px 12px",fontSize:13}} onClick={()=>handleAddSub(r.code)}>+ {t("เพิ่ม","Add")}</button>
                         <button className="btn-ghost" style={{padding:"5px 12px",fontSize:13}} onClick={()=>setSubFor(null)}>{t("ยกเลิก","Cancel")}</button>
                       </td>
@@ -1735,7 +1744,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={isMultiCol ? 9+columns.length : 9} style={{padding:"28px 16px",textAlign:"center",color:T.textMuted,fontSize:13}}>{t("ไม่พบรายการที่ตรงกับการค้นหา","No items match your search")}</td></tr>
+              <tr><td colSpan={isMultiCol ? 9+columns.length+otherCol : 9} style={{padding:"28px 16px",textAlign:"center",color:T.textMuted,fontSize:13}}>{t("ไม่พบรายการที่ตรงกับการค้นหา","No items match your search")}</td></tr>
             )}
           </tbody>
           <tfoot>
@@ -1752,7 +1761,11 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                       <span style={{display:"inline-block",fontVariantNumeric:"tabular-nums",fontSize:14, ...(ct!==0?{background:T.amber,color:"#fff",fontWeight:800,padding:"5px 10px",borderRadius:8}:{color:T.textMuted,fontWeight:600})}}>{fmt(ct)}</span>
                       {usdLine(ct, usdRate)}
                     </td>
-                  ); }).concat(<td key="__addcol" style={QSF_FOOT} />)
+                  ); }).concat(hasOther ? [(() => { const ct = roundCents(filtered.reduce((s,r)=>s+otherShown(r.code),0)); return (
+                    <td key="__other" data-qsm-other-foot style={{padding:"10px 14px",textAlign:"right",whiteSpace:"nowrap", ...QSF_FOOT}}>
+                      <span style={{display:"inline-block",fontVariantNumeric:"tabular-nums",fontSize:14, ...(ct!==0?{background:T.textSecondary,color:"#fff",fontWeight:800,padding:"5px 10px",borderRadius:8}:{color:T.textMuted,fontWeight:600})}}>{fmt(ct)}</span>
+                      {usdLine(ct, usdRate)}
+                    </td>); })()] : [], <td key="__addcol" style={QSF_FOOT} />)
                 : (() => { const ct = filtered.reduce((s,r)=>s+rowMonthValue(r.code, month, draftAdd),0); return (
                     <td style={{padding:"10px 16px",textAlign:"right",whiteSpace:"nowrap", ...QSF_FOOT}}>
                       <span style={{display:"inline-block",fontVariantNumeric:"tabular-nums",fontSize:14, ...(ct!==0?{background:T.amber,color:"#fff",fontWeight:800,padding:"5px 10px",borderRadius:8}:{color:T.textMuted,fontWeight:600})}}>{fmt(ct)}</span>

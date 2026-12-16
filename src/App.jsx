@@ -256,7 +256,7 @@ export default function App() {
     const pid = (key.match(/^tcs-(?:tenders|additions)-(.+)$/) || [])[1];
     const normalize = pid ? (v) => {
       const extra = currentRef.current[`tcs-extra-${pid}`] || [];
-      return key.startsWith("tcs-tenders-") ? rollupTenders(v, extra) : rollupAdditions(v, extra);
+      return key.startsWith("tcs-tenders-") ? rollupTenders(v, extra) : rollupAdditions(v, extra, value);
     } : undefined;
     const attempt = () => { mark(); return (prev !== undefined ? ssMerge(key, prev, value, { normalize }) : ssOrThrow(key, value)); };
     const done = (written) => {

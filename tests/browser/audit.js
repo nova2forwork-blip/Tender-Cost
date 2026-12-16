@@ -140,13 +140,24 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 
       await page.getByText("รายการเพิ่มรายเดือน").click(); await page.waitForTimeout(350);
       const msh = await sheets();   // ปุ่มแรกในแท็บนี้ = "Export เดือนนี้"
       const last0 = ms[ms.length - 1]; sameSet(`Excel QS เดือน ${last0}: รหัสที่ขึ้นแถว`, bodyCodes(msh.find(x => String(x[0][0]).startsWith("เพิ่มรายเดือน"))), O.qsMonthRows(last0));
-      const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), last = ms[ms.length - 1], bf = O.qs.base + O.qs.waste + ms.slice(0, -1).reduce((a, m) => a + sumM(m), 0);
-      eq1("รายเดือน: ยอดยกมา", await card("ยอดยกมา"), bf); eq1("รายเดือน: เพิ่มเดือนนี้", await card("เพิ่มเดือนนี้"), sumM(last)); eq1("รายเดือน: รวมสะสม", await card("รวมสะสมถึงเดือนนี้"), bf + sumM(last));
-      const ft = decimals(await text(".mscroll tfoot")), fb = (await page.locator(".mscroll tfoot tr").first().locator("td").allInnerTexts().catch(() => []))[1];   // ช่องยอดก่อนหน้าโดยตรง: ยอด 0 แสดง "-" ไม่มีทศนิยม (อ่านทศนิยมตัวแรกของแถวจะไปได้ยอดสะสมแทน)
-      ok("รายเดือน แถวรวม: ยอดก่อนหน้า", fb != null && (/^[-–—]/.test(clean(fb)) && !/\d/.test(clean(fb).split("$")[0]) ? near(0, bf, 0.02) : near(decimals(fb)[0], bf, 0.02)), `หน้าจอ ${clean(fb)} · ควรเป็น ${bf}`); eq("รายเดือน แถวรวม: รวมสะสม", ft[ft.length - 1], bf + sumM(last), 0.02);
+      // ยอดเดือน = ยอดรวมที่บันทึก (ตัวเดียวกับงบทุกฝ่าย/Excel) — ตรวจทุกเดือน ไม่ใช่แค่เดือนล่าสุด: เดือนที่บันทึกก่อนมีคอลัมน์เคยขึ้น 0 เฉพาะตอนเปิดดูเดือนนั้น
+      const sumM = (m) => O.qsCodes.reduce((a, c) => a + (parseFloat((P.additions[m] || {})[c]) || 0), 0), bfOf = (m) => O.qs.base + O.qs.waste + ms.filter(x => x < m).reduce((a, x) => a + sumM(x), 0);
+      const kidCodes = new Set(P.extra.filter(e => e.parentCode).map(e => e.parentCode));
+      const monthChecks = async (m) => {
+        const bf = bfOf(m), add = sumM(m);
+        eq1(`รายเดือน ${m}: ยอดยกมา`, await card("ยอดยกมา"), bf); eq1(`รายเดือน ${m}: เพิ่มเดือนนี้`, await card("เพิ่มเดือนนี้"), add); eq1(`รายเดือน ${m}: รวมสะสม`, await card("รวมสะสมถึงเดือนนี้"), bf + add);
+        // ช่องท้ายตาราง: [รวม N, ยอดก่อนหน้า, +, ...ช่องเพิ่มเดือนนี้ (คอลัมน์ / อื่น ๆ / ช่องว่างใต้ปุ่มเพิ่มรายการ), =, รวมสะสม, ว่าง] · ยอด 0 แสดง "–"
+        const fv = (await page.locator(".mscroll tfoot tr").first().locator("td").allInnerTexts().catch(() => [])).map(t => decimals(t)[0] ?? 0);
+        eq(`รายเดือน ${m} แถวรวม: ยอดก่อนหน้า`, fv[1], bf, 0.02); eq(`รายเดือน ${m} แถวรวม: ช่องเพิ่มเดือนนี้รวมกัน`, fv.slice(2, -2).reduce((a, v) => a + v, 0), add, 0.02); eq(`รายเดือน ${m} แถวรวม: รวมสะสม`, fv[fv.length - 2], bf + add, 0.02);
+        const expOther = O.qsMonthHasCols(m) && O.qsCodes.some(c => O.qsMonthOther(m, c) !== 0);
+        ok(`รายเดือน ${m}: คอลัมน์ "อื่น ๆ" ขึ้นเฉพาะเดือนที่มียอดนอกคอลัมน์ (เหมือน Excel)`, (await page.locator("[data-qsm-other-head]").count() > 0) === expOther, `ควร${expOther ? "ขึ้น" : "ไม่ขึ้น"}`);
+        const cells = await page.locator("[data-qsm-other]").evaluateAll(es => es.map(e => [e.dataset.qsmOther, e.innerText]));
+        const bad = cells.filter(([c, t]) => !kidCodes.has(c) && !near(decimals(t)[0] ?? 0, O.qsMonthOther(m, c))).map(([c, t]) => `${c}: ${clean(t)} ควรเป็น ${O.qsMonthOther(m, c)}`);
+        ok(`รายเดือน ${m}: ช่อง "อื่น ๆ" รายแถว = ยอดรวมที่บันทึก − ผลรวมคอลัมน์`, !bad.length, bad.slice(0, 4));
+      };
       await page.locator("[data-hide-empty=monthly]").click(); await page.waitForTimeout(250);
       for (const m of [...ms].reverse()) { await page.locator(`[data-month='${m}']`).first().click(); await page.waitForTimeout(300);
-        await withValue(`ปุ่มเฉพาะที่มีค่า (รายเดือน ${m})`, "monthly", "data-qsm-row", O.qsMonthRows(m)); }
+        await monthChecks(m); await withValue(`ปุ่มเฉพาะที่มีค่า (รายเดือน ${m})`, "monthly", "data-qsm-row", O.qsMonthRows(m)); }
     });
 
     await visit("จัดซื้อ", "procurement", async ({ page, text, card, sheets }) => {

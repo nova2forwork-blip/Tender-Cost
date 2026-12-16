@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.028";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.029";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.029", date: "2026-12-16", th: ["QS รายการเพิ่มรายเดือน: เดือนที่บันทึกยอดไว้ก่อนแยกคอลัมน์ ยอดเดิมขึ้นในคอลัมน์ล็อก \"อื่น ๆ / รายการย่อย\" (ตัวเลขเดียวกับ Excel) และนับในการ์ด/ท้ายตาราง — เดิมจอขึ้น 0","กดแก้ไขแล้วบันทึกเดือนแบบนี้ ยอดเดิมไม่หายแล้ว (เดิมถูกลบเป็น 0 งบทุกฝ่ายลดลง) รวมถึงตอนเพิ่ม/ลบคอลัมน์ เพิ่มรายการย่อยแรก และตอนอีกเครื่องบันทึกเดือนเดียวกันพร้อมกัน"],
+    en: ["QS Monthly additions: in a month saved before it used columns, the earlier amount now shows in a read-only \"Other / sub-items\" column (same figure as Excel) and counts in the cards and table total — it used to show 0","Editing and saving such a month no longer deletes that amount (it used to drop to 0 and lower every department's budget), also when adding/removing a column, adding the first sub-item, or when another device saves the same month at the same time"] },
   { v: "1.0.028", date: "2026-12-16", th: ["จัดซื้อ ตาราง \"รายการของเข้ารายเดือน\" และชีต Excel เดียวกัน: เงินในงวดของรายการที่ยอดสั่งเป็น 0 ไม่หายแล้ว — รหัสขึ้นแถวพร้อมป้ายส้ม \"ยอดสั่ง 0\" ให้ตรวจ PO และนับรวมในแถว TOTAL (เดิมทั้งแถวและยอดหายเงียบ)","ฟอร์ม PO/แผน: ยอดสั่งที่ปัดสตางค์แล้วเป็น 0.00 (เช่น 0.004) บันทึกไม่ได้ เหมือนยอด 0"],
     en: ["Procurement \"Monthly incoming\" table and its Excel sheet: money in the rounds of an item whose order amount is 0 no longer disappears — the code shows as a row with an orange \"Order 0\" tag to check the PO, and counts in the TOTAL row","PO/plan form: an order amount that rounds to 0.00 (e.g. 0.004) can't be saved, same as 0"] },
   { v: "1.0.027", date: "2026-12-16", th: ["ปรับปรุงภายใน: เพิ่มการตรวจคุณภาพโค้ด (คอมเมนต์ที่เป็นโค้ดค้าง, TODO, คำสั่งปิดการตรวจที่ไม่มีเหตุผล) — ไม่มีผลกับตัวเลขหรือหน้าจอ"],
@@ -1060,8 +1062,11 @@ const rollupTenders = (tn, extra = []) => {
   });
   return out;
 };
-const rollupAdditions = (ad, extra = []) => {
+// ref = ค่าที่เครื่องนี้กำลังเขียน (ข้อมูลครบชุด) ใช้หายอดที่ไม่อยู่ในคอลัมน์ใด (ล็อก แก้บนจอไม่ได้ จึงเท่ากันทุกเครื่อง)
+// เพราะค่าหลังรวมสองเครื่องมีคอลัมน์ปนกัน คิดส่วนนี้จากตัวมันเองไม่ได้ — ไม่ส่ง ref = ข้อมูลชุดเดียว ยอดคงเดิม
+const rollupAdditions = (ad, extra = [], ref = ad) => {
   if (!ad || typeof ad !== "object" || Array.isArray(ad)) return ad;
+  const colsOfRef = (m) => Array.isArray(ref?.[m]?.$columns) ? ref[m].$columns : Array.isArray(ref?.$columns) ? ref.$columns : [];
   const out = { ...ad };
   const rows = [...ACCOUNTS.map(a => a.code), ...(extra || []).filter(e => e && !e.parentCode).map(e => e.code)];
   Object.keys(ad).forEach(m => {
@@ -1072,7 +1077,7 @@ const rollupAdditions = (ad, extra = []) => {
       const kids = (extra || []).filter(e => e && e.parentCode === code && (!e.addedInMonth || e.addedInMonth <= m));
       let v;
       if (kids.length) v = kids.reduce((s, k) => s + (parseFloat(mo[k.code]) || 0), 0);
-      else if (cols.length && cols.some(c => `${code}:${c.id}` in mo)) v = cols.reduce((s, c) => s + (parseFloat(mo[`${code}:${c.id}`]) || 0), 0);
+      else if (cols.length && cols.some(c => `${code}:${c.id}` in mo)) v = monthColsTotal(monthRowBreakdown(ref, m, code, colsOfRef(m)).other, mo, code, cols);
       else return;
       if (v) mo[code] = v; else delete mo[code];
     });
@@ -1109,6 +1114,9 @@ const monthRowBreakdown = (additions, m, code, cols) => {
   return { vals, other, total };
 };
 const OTHER_COL_LABEL = "อื่น ๆ / รายการย่อย";
+// ยอดเดือนของแถวที่มีคอลัมน์ = ยอดที่ไม่อยู่ในคอลัมน์ใด (other ของ monthRowBreakdown เช่นยอดที่บันทึกก่อนมีคอลัมน์)
+// + ผลรวมคอลัมน์ — เดิมนับแค่คอลัมน์ ยอดเก่า 50,000 ขึ้น 0 บนจอ แล้วกดบันทึกยอดหาย (flows "QS ยอดก่อนแยกคอลัมน์")
+const monthColsTotal = (other, obj, code, cols) => roundCents((parseFloat(other) || 0) + cols.reduce((s, c) => s + (parseFloat(obj?.[`${code}:${c.id}`]) || 0), 0));
 const exportAccountList = (extraItems=[], hiddenAccounts=[], poEntries=null, plans=null) => {
   const list = [
     ...ACCOUNTS.filter(a => !hiddenAccounts.includes(a.code)),
@@ -1201,4 +1209,4 @@ const projectSummary = ({ tenders = {}, additions = {}, extra = [], hidden = [],
   return { budget, committed, pct: budget > 0 ? committed / budget * 100 : 0, dueNow, poCount: (po || []).length, late, overCodes };
 };
 
-export { hasCents, qsRowShown, qsMonthRowShown, acctRowShown, incomingTable, incomingCellTotal, isOverBudget, budgetVariance, ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, roundCents, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, codeBalance, projectSummary };
+export { hasCents, qsRowShown, qsMonthRowShown, acctRowShown, incomingTable, incomingCellTotal, isOverBudget, budgetVariance, ACCOUNTS, GROUPS, PO_STATUS, PO_STATUS_TH, poStatusLabel, STATUS_CLR, STATUS_BG, GRP_COLORS, applyAccountList, _EXTRA_ITEMS, setExtraRegistry, accountOf, codeText, APP_VERSION, APP_CHANGELOG, appBuild, appBuildLabel, appBuildDetail, changelogText, buildFromHtml, extraCodeError, renameProjectCode, migrateAccountCodes, todayStr, UnsavedGuard, DialogStore, uiAlert, uiConfirm, uiPrompt, leaveIfDirty, addDays, DEFAULT_CREDIT_DAYS, isNewPO, migratePO, poItems, poTotal, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poSupplier, poSupplierName, poSupplierText, poSupplierLabel, poNumbersLabel, itemSupplierName, poSuppliers, poRounds, poDeliveries, roundPayDate, roundReceived, roundPaid, itemOrdered, itemReceived, itemEntered, itemRemaining, HISTORY_ICON, historyEntry, poHistory, poLastUpdate, withHistory, relativeTime, uiLocale, formatDateTime, poReceivedDates, poPaidDate, roundDueForecast, poNextDueDate, fmtDate, PayDateText, poPayLines, poPaidAmount, itemPaidAmount, poBilledAmount, PO_STAGES, poStage, poStageLabel, isPOLocked, canEditPO, normPoNo, normSupplier, suppliersLookAlike, supplierCounts, similarSupplier, farFromPODate, poDataContext, poDataIssues, unusualAmountIssues, deliveryStatus, incomingStatus, paymentStatus, INCOMING_LABEL, INCOMING_CLR, INCOMING_BG, PAYMENT_LABEL, PAYMENT_CLR, PAYMENT_BG, PAYMENT_TYPE_CLR, PAYMENT_TYPE_BG, creditTermDays, INCOMING_LABEL_EN, PAYMENT_LABEL_EN, incLabel, payLabel, payTypeLabelT, fmt, fmtZ, fmt0, fmtK, monthShortLabel, uid, T, _LANG, _langSubs, t, inThai, setLang, toggleLang, useLang, FAB_SIZE, FAB_GAP, BNAV_H, bnavH, BOTTOM, GLOBAL_CSS, monthAddValue, WASTE_RATE, WASTE_LBL, roundCents, wasteOf, withWaste, rollupTenders, rollupAdditions, buildCombinedBudget, monthRowBreakdown, monthColsTotal, OTHER_COL_LABEL, exportAccountList, ORPHAN_NAME, poCodeSet, hiddenSafeForPO, codeBalance, projectSummary };
