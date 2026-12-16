@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.026";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.027";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.027", date: "2026-12-16", th: ["ปรับปรุงภายใน: เพิ่มการตรวจคุณภาพโค้ด (คอมเมนต์ที่เป็นโค้ดค้าง, TODO, คำสั่งปิดการตรวจที่ไม่มีเหตุผล) — ไม่มีผลกับตัวเลขหรือหน้าจอ"],
+    en: ["Internal: stricter code checks (commented-out code, TODOs, lint switches without a reason) — no change to figures or screens"] },
   { v: "1.0.026", date: "2026-12-16", th: ["จัดซื้อ ตาราง \"รายการของเข้ารายเดือน\": แสดงทุกรหัสที่มีงบ PO Stock หรือแผน (เดิมเฉพาะรหัสที่มีของเข้า) — ชุดรหัสและแถว TOTAL ตรงกับชีต Excel และการ์ดงบด้านบน ยอดต่อรหัสปัดสตางค์จากสูตรกลาง ไม่ขึ้น (0.00)","มือถือ: ตารางของเข้ารายเดือนตรึงแค่ Acc. Code ชื่อบัญชีเลื่อนไปกับตัวเลข · ค้นหาไม่เจอแสดงข้อความแทนตารางว่าง"],
     en: ["Procurement \"Monthly incoming\" table: shows every code with a budget, PO, stock or plan (it used to show only codes with incoming) — codes and the TOTAL row match the Excel sheet and the budget card; per-code figures come from the shared rounded formula, no (0.00)","Mobile: the monthly incoming table pins only Acc. Code; the account name scrolls with the figures · a search with no match shows a message"] },
   { v: "1.0.025", date: "2026-12-15", th: ["QS ปุ่ม \"เฉพาะที่มีค่า\": แท็บราคาเดิมแสดงทุกรหัสที่มีราคาเดิม งานเพิ่ม หรืองบรวม ตรงกับไฟล์ Excel QS — แถวที่เห็นรวมกันเท่าท้ายตาราง (เดิมซ่อนรหัสที่มีแต่งานเพิ่ม ยอดแถวไม่เท่าท้ายตาราง)","QS แท็บรายเดือน ปุ่ม \"เฉพาะที่มีค่า\": ใช้กติกาเดียวกับ Export เดือนนี้ — รหัสที่ยอดสะสมหักกันเหลือ 0 ขึ้นเฉพาะเดือนที่มีการพิมพ์ยอด ไม่มีแถวว่างจากเศษทศนิยม"],

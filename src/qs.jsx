@@ -725,7 +725,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   const [newColName, setNewColName] = useState("");
   const [forceEdit, setForceEdit] = useState(false);    // user explicitly clicked "แก้ไข" to unlock an already-saved month
 
-  useEffect(() => { if (!months.includes(month) && months.length) setMonth(months[months.length-1]); }, [months]); // eslint-disable-line
+  useEffect(() => { if (!months.includes(month) && months.length) setMonth(months[months.length-1]); }, [months]);
   useEffect(() => { setForceEdit(false); setAddColOpen(false); }, [month]); // switching months always re-locks until "แก้ไข" is clicked again
   // ผูกปุ่ม "Export เดือนนี้" ที่ยกไปไว้บนหัว (QSView) ให้ยิง export ของเดือนที่เลือกอยู่
   useEffect(() => {
@@ -1177,7 +1177,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   const deselectAll = () => { setSelSet(new Set()); anchorRef.current = null; };
   // การเลือกช่องอ้างอิง "ตำแหน่งแถว/คอลัมน์บนจอ" — ถ้าเดือน/คอลัมน์/การเรียง/ตัวกรอง/ค้นหา/ซ่อนแถวว่างเปลี่ยน
   // ตำแหน่งจะชี้ไปคนละ Acc. Code แล้ว จึงล้างการเลือกทิ้ง (กันกด Delete แล้วลบผิดแถว)
-  useEffect(() => { deselectAll(); }, [month, columns.length, sortKey, sortDir, filter, search, hideEmpty, displayRows.length]); // eslint-disable-line
+  useEffect(() => { deselectAll(); }, [month, columns.length, sortKey, sortDir, filter, search, hideEmpty, displayRows.length]);
   const buildSelTSV = () => {
     if (!selSet.size) return "";
     let r0 = Infinity, r1 = -Infinity, c0 = Infinity, c1 = -Infinity;

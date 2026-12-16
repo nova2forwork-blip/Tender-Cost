@@ -4,6 +4,7 @@ const fast = process.argv.includes("--fast"), node = process.execPath, eslint = 
 const steps = [
   ["กติกาของ repo", ["tests/unit/repo.js"]],
   ["Lint", [eslint, "src", "--pass-on-unpruned-suppressions"]],
+  ["กฎ lint ของเรา (จับถูก/ไม่จับพลาด)", ["tests/unit/lint-rules.mjs"]],
   ["กฎของตัวเลข (1,500 โครงการ)", ["tests/unit/invariants.js"]],
   ["บันทึกพร้อมกันหลายเครื่อง", ["tests/unit/merge.js"]],
   ...(fast ? [] : [

@@ -144,7 +144,7 @@ export default function App() {
     }
     setLoaded(false);   // ล็อกอินใหม่ → แสดง "กำลังโหลด" จนได้รายการโครงการ (ไม่โชว์ "ยังไม่มีโครงการ" หลอก ๆ)
     loadList();
-  }, [fetchProjects, fetchAccounts, session]); // eslint-disable-line
+  }, [fetchProjects, fetchAccounts, session]);
 
   // เปิดโครงการ: ล้างข้อมูลของโครงการก่อนหน้าทิ้งก่อน แล้วค่อยโหลด — ระหว่างโหลดหน้าแผนกแสดง "กำลังโหลด"
   // (เดิมยังโชว์ตัวเลขโครงการเก่าใต้ชื่อโครงการใหม่ และถ้ากด Export ตอนนั้นจะได้ข้อมูลผิดโครงการ)
@@ -162,7 +162,7 @@ export default function App() {
       setTCosts({}); setPO([]); setAdditions({}); setExtraItems([]); setHiddenAccounts([]); setIncomingPlan([]);
     }
     loadProject(activeId);
-  }, [activeId, loadProject, session]); // eslint-disable-line
+  }, [activeId, loadProject, session]);
 
   // ── กัน "กรอกแล้วหาย/เด้งกลับ" ตอนเปิดหลายเครื่อง (ไอดีเดียว โครงการเดียวกัน) ──
   // realtime ของ Supabase ส่ง event การเขียน "กลับมาหาเครื่องที่เขียนเองด้วย" ถ้าเครื่อง
@@ -535,7 +535,7 @@ export default function App() {
   const updateProject = (fields) => saveProjects(projects.map(p => p.id === activeId ? {...p,...fields} : p));
 
   // บันทึกว่าผู้ใช้คนนี้เปิดเวอร์ชันไหนอยู่ (Admin → "เวอร์ชันที่ใช้") — เงียบถ้ายังไม่ได้รัน SQL สิทธิ์
-  useEffect(() => { if (session?.id) recordSeen({ name: session.name || "", role: session.role || "", ...appBuild() }); }, [session?.id]); // eslint-disable-line
+  useEffect(() => { if (session?.id) recordSeen({ name: session.name || "", role: session.role || "", ...appBuild() }); }, [session?.id]);
 
   const updateBanner = newBuild && !updateLater ? (
     <div data-update-banner role="status" style={{position:"fixed",left:"50%",top:12,transform:"translateX(-50%)",zIndex:300,maxWidth:"94vw",

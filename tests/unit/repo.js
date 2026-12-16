@@ -32,4 +32,11 @@ rule(!secrets.length, `พบคีย์ลับในไฟล์: ${secrets.
 const debt = Object.values(JSON.parse(read("eslint-suppressions.json"))).flatMap(Object.values).reduce((s, x) => s + x.count, 0);
 rule(debt <= MAX_DUPLICATE_FORMULAS, `สูตรซ้ำเพิ่มเป็น ${debt} จุด (เพดาน ${MAX_DUPLICATE_FORMULAS}) → ใช้ codeBalance แทนการเพิ่มข้อยกเว้น`);
 
+// eslint-disable ต้องระบุชื่อกฎ + "-- เหตุผล" · ตรวจที่นี่ ไม่ใช่กฎ ESLint เพราะ directive เปล่ากลืนรายงานของทุกกฎบนบรรทัดตัวเอง
+const DISABLE_OK = /^\s+[@\w/-]+(\s*,\s*[@\w/-]+)*\s+--\s*\S/;
+const badDisables = (text) => text.split(/\r?\n/).flatMap((l, i) => { const m = l.match(/\/[/*]\s*eslint-disable(?:-next-line|-line)?\b(.*)$/); return m && !DISABLE_OK.test(m[1].replace(/\s*\*\/.*$/, "")) ? [i + 1] : []; });
+rule(badDisables("a(); // eslint-disable-line\r\nb(); /* eslint-disable-line x -- */\r\nc(); // eslint-disable-line x -- ok\r\n/* eslint-disable x, y -- ok */\r\n").join() === "1,2", "ตัวตรวจ eslint-disable เองพัง: ต้องจับไฟล์ CRLF และเหตุผลว่าง");
+const bareDisable = files.map(x => x.replace(/\\/g, "/")).filter(x => /^src\/.*\.(jsx?|mjs)$/.test(x)).flatMap(x => badDisables(read(x)).map(n => `${x}:${n}`));
+rule(!bareDisable.length, `eslint-disable ต้องระบุชื่อกฎและเหตุผล เช่น // eslint-disable-line tc/no-utc-day -- เหตุผล: ${bareDisable.join(", ")}`);
+
 problems.forEach(p => console.log("  ✗", p)); console.log(`${checks - problems.length} passed, ${problems.length} failed`); process.exit(problems.length ? 1 : 0);
