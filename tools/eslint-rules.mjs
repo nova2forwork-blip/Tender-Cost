@@ -1,7 +1,20 @@
+import * as espree from "espree";
 // ข้อผิดพลาดที่เคยเกิดใน Tender Cost แปลงเป็นกฎ · ข้อความทุกข้อบอกว่าต้องแก้เป็นอะไร (ที่มา: docs/mistakes.md)
 const rule = (message, create) => ({ meta: { type: "problem", schema: [], messages: { bad: message } }, create });
 const resolve = (ctx, node, name) => { for (let s = ctx.sourceCode.getScope(node); s; s = s.upper) { const v = s.set.get(name); if (v && v.defs.length) return v; } return null; };
 const leaf = (n) => n.type === "Identifier" ? n.name : n.type === "MemberExpression" ? (n.property.name || "") : n.type === "CallExpression" ? leaf(n.callee) : n.type === "LogicalExpression" ? leaf(n.left) : "";
+// คอมเมนต์ที่เป็นโค้ดจริง: ไม่มีภาษาไทย · parse ได้ (ลองในฟังก์ชันด้วย ให้ return / await ผ่าน) · มีคำสั่งจริงอย่างน้อย 1 ตัว
+// ("{ key, value }" / "summary" / ประโยคอังกฤษ ไม่นับ — ประโยคมีคำติดกันจึง parse ไม่ผ่าน) · ตัวอย่างถูก/ผิดอยู่ใน tests/unit/lint-rules.mjs
+const CODE_NODES = /^(CallExpression|NewExpression|AssignmentExpression|UpdateExpression|AwaitExpression|VariableDeclaration|FunctionDeclaration|ClassDeclaration|ReturnStatement|IfStatement|ForStatement|ForOfStatement|ForInStatement|WhileStatement|ThrowStatement|ImportDeclaration|ExportNamedDeclaration|ExportDefaultDeclaration|JSXElement|JSXFragment)$/;
+// "Header (merged)" parse เป็นการเรียกฟังก์ชัน → นับเป็นโค้ดเมื่อชื่อติดวงเล็บ หรือจบด้วย ";" เท่านั้น
+const isCodeNode = (n, src, semi) => CODE_NODES.test(n.type || "") && (n.type !== "CallExpression" || semi || !/\s/.test(src[n.callee.range[1]] || ""));
+const hasCodeNode = (n, src, semi) => !!n && typeof n === "object" && (isCodeNode(n, src, semi) || Object.entries(n).some(([k, v]) => k !== "parent" && k !== "loc" && k !== "range" && (Array.isArray(v) ? v.some(x => hasCodeNode(x, src, semi)) : v && typeof v === "object" && hasCodeNode(v, src, semi))));
+const looksLikeCode = (text) => {
+  const t = text.split("\n").map(l => l.replace(/^\s*\*\s?/, "")).join("\n").trim();
+  if (!t || /[\u0E00-\u0E7F]/.test(t) || /^(eslint|global|exported)\b/.test(t)) return false;
+  for (const src of [t, `async function _(){\n${t}\n}`]) { try { return hasCodeNode(espree.parse(src, { ecmaVersion: "latest", sourceType: "module", range: true, ecmaFeatures: { jsx: true } }).body, src, /;\s*$/.test(t)); } catch { /* ไม่ใช่โค้ด ลองแบบถัดไป */ } }
+  return false;
+};
 const leftmost = (n) => { while (n.type === "BinaryExpression" && n.operator === "-") n = n.left; return n; };
 
 export default { rules: {
@@ -25,4 +38,6 @@ export default { rules: {
     CallExpression(n) { const c = n.callee; if (c.type === "MemberExpression" && c.object.name === "hiddenAccounts" && ["includes", "some", "indexOf", "filter"].includes(c.property.name)) ctx.report({ node: n, messageId: "bad" }); } })),
   "excel-is-thai": rule("Excel เป็นภาษาไทยเสมอ ไม่ตามปุ่มสลับภาษา → เขียนข้อความไทยตรง ๆ ไม่ใช้ t()", (ctx) => ({
     ImportSpecifier(n) { if (n.imported.name === "t") ctx.report({ node: n, messageId: "bad" }); } })),
+  "no-commented-code": rule("โค้ดที่คอมเมนต์ปิดไว้ → ลบทิ้ง (ประวัติอยู่ใน git) ถ้าเป็นตัวอย่างประกอบคำอธิบาย ให้เขียนเป็นประโยคแทน", (ctx) => ({
+    Program() { for (const c of ctx.sourceCode.getAllComments()) if (looksLikeCode(c.value)) ctx.report({ loc: c.loc, messageId: "bad" }); } })),
 } };
