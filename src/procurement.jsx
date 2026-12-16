@@ -1,6 +1,6 @@
 // Tender Cost — แผนกจัดซื้อ (รายการ PO, ฟอร์ม PO, แผนของเข้า, ติดตาม)
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
+import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, acctBalanceRows, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
 import { AccountPicker, BottomNav, CurrencyControl, DateInput, FormStep, Ico, MoneyInput, SearchInput, Shell, StatCard, StatusPicker, effRate, fmtMoneyInput, usdLine, useIsPhone } from "./ui.jsx";
 
 function PODetailModal({ po: rawPo, issues = [], onClose, onEdit, onDelete, onStatusChange, onChangePO, onOpenCode, session, usdRate=0, readOnly=false }) {
@@ -538,7 +538,8 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
   const list = Array.isArray(plans) ? plans : [];
   const pos = Array.isArray(poEntries) ? poEntries : [];
   const acctList = exportAccountList(extraItems, hiddenAccounts);
-  const nameOf = (code) => acctList.find(a => a.code === code)?.name || ACCOUNTS.find(a => a.code === code)?.name || "";
+  // ชื่อบัญชี: แถวตารางใช้ชื่อจาก acctBalanceRows (ตรง Excel รวมรหัสที่ถูกลบแต่ยังมี PO = "(รหัสนี้ไม่อยู่ในรายการแล้ว)")
+  const nameOf = (code) => cbByCode[code]?.name || acctList.find(a => a.code === code)?.name || ACCOUNTS.find(a => a.code === code)?.name || "";
   const lbl = (d) => d ? new Date(d).toLocaleDateString(uiLocale(), { day: "numeric", month: "short", year: "2-digit" }) : "—";
   const planDates = (pl) => poRounds(pl).map(r => r.planDate).filter(Boolean).sort();
   const sorted = [...list].sort((a, b) => ((planDates(a)[0] || a.date || "")).localeCompare(planDates(b)[0] || b.date || ""));
@@ -575,25 +576,26 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
     else if (e.src === "po") { cell.po += e.amount; if (e.late) cell.poLate = true; }
     else { cell.plan += e.amount; if (e.late) cell.planLate = true; }
   });
-  const codes = Object.keys(cellMap).sort();
   const cellOf = (code, mk) => cellMap[code]?.[mk] || null;
   const cellTot = (c) => c ? (c.rec + c.po + c.plan) : 0;
-  const rowTot = (code) => months.reduce((s, mk) => s + cellTot(cellOf(code, mk)), 0);
-  const colTot = (mk) => shownCodes.reduce((s, c) => s + cellTot(cellOf(c, mk)), 0);
+  const rowTot = (code) => roundCents(months.reduce((s, mk) => s + cellTot(cellOf(code, mk)), 0));
+  const colTot = (mk) => roundCents(shownCodes.reduce((s, c) => s + cellTot(cellOf(c, mk)), 0));   // ท้ายตารางปัดสตางค์ทุกช่อง
 
   // ── คอลัมน์ต้นทุน: Tender Cost / Stock / Balance Cost ────────────────────────
-  const combinedBudget = buildCombinedBudget(tenderCosts, additions);
-  const budgetOf = (code) => parseFloat(combinedBudget[code]) || 0;
-  const committedOf = (code) => pos.reduce((s, p) => s + poAmountForCode(p, code), 0);
-  const plannedOf = (code) => list.reduce((s, pl) => s + poAmountForCode(pl, code), 0);
-  const stockOf = (code) => pos.reduce((s, p) => s + poItems(p).filter(it => it.code === code).reduce((ss, it) => ss + (parseFloat(it.store) || 0), 0), 0);
+  //    แถวและยอดต่อรหัสจาก acctBalanceRows (core) ตัวเดียวกับชีต Excel "ของเข้ารายเดือน": codeBalance ปัดสตางค์ +
+  //    กติกาแถว acctRowShown (งบ · PO · Stock · แผน ไม่เป็น 0) — รหัสที่มีงบแต่ยังไม่มีของเข้าก็ขึ้นแถว TOTAL จึงเท่ากับ Excel/การ์ดงบ
+  const balRows = acctBalanceRows({ tenderCosts, additions, extraItems, hiddenAccounts, poEntries: pos, plans: list });
+  const cbByCode = Object.fromEntries(balRows.map(r => [r.code, r])), cbOf = (code) => cbByCode[code];
+  const codes = balRows.map(r => r.code);
+  const budgetOf = (code) => cbOf(code).budget;
+  const stockOf = (code) => cbOf(code).stock;
   const takeoffOf = (code) => [...pos, ...list].reduce((s, p) => s + poItems(p).filter(it => it.code === code).reduce((ss, it) => ss + (parseFloat(it.takeoff) || 0), 0), 0); // Take off (กรอกเอง)
   // % Take off = ผลรวม % ที่จัดซื้อพิมพ์ในแต่ละ PO/แผนของรหัส (เทคมาแล้วกี่ %) · ยังไม่มีใครพิมพ์ = "-"
   const tkPctOf = (code) => takeoffPctOf([...pos, ...list], code);
   const pctTxt = (v) => v == null ? "-" : `${v.toFixed(1)}%`;
-  const issuePOof = (code) => committedOf(code);                                                   // Issue PO = ยอดรวม PO ที่ยื่นจริง
-  const balCostOf = (code) => budgetOf(code) - stockOf(code) - committedOf(code) - plannedOf(code); // "Pending PO" = งบ − Stock − Issue PO − แผน (ยอดที่ยังต้องสั่ง)
-  const balPOof   = (code) => budgetOf(code) - stockOf(code) - issuePOof(code);                      // "Balance Cost" = Tender Cost − Stock − Issue PO
+  const issuePOof = (code) => cbOf(code).committed;   // Issue PO = ยอดรวม PO ที่ยื่นจริง
+  const balCostOf = (code) => cbOf(code).pending;     // "Pending PO" = งบ − Stock − Issue PO − แผน (ยอดที่ยังต้องสั่ง)
+  const balPOof   = (code) => cbOf(code).balance;     // "Balance Cost" = Tender Cost − Stock − Issue PO
   // ── ค้นหา + เรียงลำดับตามหัวคอลัมน์ ──────────────────────────────────────────
   const sortVal = (code, key) => {
     switch (key) {
@@ -620,7 +622,7 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
         : (va - vb);
       return mSort.dir === "asc" ? d : -d;
     });
-  const grand = shownCodes.reduce((s, c) => s + rowTot(c), 0);
+  const grand = roundCents(shownCodes.reduce((s, c) => s + rowTot(c), 0));
   const toggleSort = (key) => setMSort(s => s.key === key
     ? { key, dir: s.dir === "asc" ? "desc" : "asc" }
     : { key, dir: (key === "code" || key === "name") ? "asc" : "desc" });
@@ -639,7 +641,7 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
   const stickyHead0 = { left: 0, zIndex: 3 };
   const stickyHead1 = { left: C1_LEFT, zIndex: 3 };
   const money = (n) => n ? (n < 0 ? `(${fmt(Math.abs(n))})` : fmt(n)) : "-";
-  const sum = (fn) => shownCodes.reduce((s, c) => s + fn(c), 0);
+  const sum = (fn) => roundCents(shownCodes.reduce((s, c) => s + fn(c), 0));   // แถว TOTAL ปัดสตางค์ ไม่ขึ้น (0.00)
 
   return (
     <div>
@@ -669,11 +671,11 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
             <span style={{ fontSize: 11, color: T.textMuted }}>{t("คลิกหัวคอลัมน์เพื่อเรียงลำดับ · แสดง","Click a header to sort · showing")} {shownCodes.length}/{codes.length} {t("รายการ","items")}</span>
           </div>
           <div className="fatscroll lockhead" data-lockhead style={{ border: `1px solid ${T.cardBorder}`, borderRadius: 12 }}>
-            <table ref={imTableRef} style={{ borderCollapse: "separate", borderSpacing: 0, width: "max-content", minWidth: "100%" }}>
+            <table ref={imTableRef} data-im-table className="im-table" style={{ borderCollapse: "separate", borderSpacing: 0, width: "max-content", minWidth: "100%" }}>
               <thead>
                 <tr>
                   <th onClick={()=>toggleSort("code")}    style={{ ...hM("#f1f5f9"), ...stickyHead0, textAlign: "left", minWidth: COL1_W, cursor:"pointer", userSelect:"none" }}>Acc. Code{arrow("code")}</th>
-                  <th onClick={()=>toggleSort("name")}    style={{ ...hM("#f1f5f9"), ...stickyHead1, textAlign: "left", minWidth: 180, cursor:"pointer", userSelect:"none" }}>Acc. Name{arrow("name")}</th>
+                  <th onClick={()=>toggleSort("name")}    className="im-name" style={{ ...hM("#f1f5f9"), ...stickyHead1, textAlign: "left", minWidth: 180, cursor:"pointer", userSelect:"none" }}>Acc. Name{arrow("name")}</th>
                   <th onClick={()=>toggleSort("tender")}  style={{ ...hM(bCost), minWidth: 120, cursor:"pointer", userSelect:"none" }} title={t(`งบ QS = ราคาเดิม + เผื่อเศษ ${WASTE_LBL} (ของราคาเดิม) + งานเพิ่ม`,`QS budget = baseline + ${WASTE_LBL} wastage (on baseline) + additions`)}>Tender Cost<span style={{fontSize:11,fontWeight:600,opacity:0.8,marginLeft:4}}>{t(`รวมเผื่อ ${WASTE_LBL}`,`incl. ${WASTE_LBL}`)}</span>{arrow("tender")}</th>
                   <th onClick={()=>toggleSort("takeoff")} style={{ ...hM(bCost), minWidth: 110, cursor:"pointer", userSelect:"none" }}>Take off{arrow("takeoff")}</th>
                   <th data-tkpct-head onClick={()=>toggleSort("tkpct")} style={{ ...hM(bCost), minWidth: 84, cursor:"pointer", userSelect:"none" }} title={t("เทคมาแล้วกี่ % — รวม % ที่จัดซื้อพิมพ์ในช่อง \"% ของยอดสั่ง\" ของทุก PO รหัสนี้ (ไม่เกิน 100%)","How much is taken off — the % typed in \"% of order\" on every PO of this code, added up (max 100%)")}>% Take off{arrow("tkpct")}</th>
@@ -686,27 +688,28 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
                 </tr>
               </thead>
               <tbody>
+                {!shownCodes.length && <tr data-im-empty><td colSpan={10 + months.length} style={{ ...cM, color: T.textMuted }}>{t("ไม่พบรหัสที่ค้นหา","No matching code")}</td></tr>}
                 {shownCodes.map(code => {
                   const bud = budgetOf(code), tko = takeoffOf(code), stk = stockOf(code), bc = balCostOf(code), iss = issuePOof(code), bpo = balPOof(code);
                   return (
-                    <tr key={code}>
+                    <tr key={code} data-im-row={code}>
                       <td style={{ ...cM, ...stickyBody0, fontVariantNumeric: "tabular-nums", fontWeight: 600, color: T.blue }}>
                         {onOpenCode ? <button type="button" data-open-code={code} onClick={() => onOpenCode(code)} title={t("ดูคำสั่งซื้อของรหัสนี้","See orders in this code")}
                           style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: T.blue, fontWeight: 600, fontSize: 13, fontVariantNumeric: "tabular-nums", textDecoration: "underline", textUnderlineOffset: 2 }}>{codeText(code) || code}</button>
                           : codeText(code)}
                       </td>
-                      <td style={{ ...cM, ...stickyBody1, color: T.textSecondary }}>{nameOf(code)}</td>
-                      <td style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(bud)}{bud ? usdLine(bud, usdRate) : null}</td>
+                      <td className="im-name" data-im="name" style={{ ...cM, ...stickyBody1, color: T.textSecondary }}>{nameOf(code)}</td>
+                      <td data-im="budget" style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(bud)}{bud ? usdLine(bud, usdRate) : null}</td>
                       <td style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(tko)}{tko ? usdLine(tko, usdRate) : null}</td>
                       {(() => { const pc = tkPctOf(code); return (
                         <td data-tkpct style={{ ...nM, background: bCost, fontWeight: 600, color: pc == null ? T.textMuted : pc > 100.05 ? T.red : T.textPrimary }}>{pctTxt(pc)}</td>); })()}
-                      <td style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(stk)}{stk ? usdLine(stk, usdRate) : null}</td>
-                      <td style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(iss)}{iss ? usdLine(iss, usdRate) : null}</td>
-                      <td style={{ ...nM, background: bCost, fontWeight: 600, color: bc < 0 ? T.red : T.textPrimary }}>{money(bc)}{bc ? usdLine(Math.abs(bc), usdRate) : null}</td>
+                      <td data-im="stock" style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(stk)}{stk ? usdLine(stk, usdRate) : null}</td>
+                      <td data-im="issue" style={{ ...nM, background: bCost, fontWeight: 600, color: T.textPrimary }}>{money(iss)}{iss ? usdLine(iss, usdRate) : null}</td>
+                      <td data-im="pending" style={{ ...nM, background: bCost, fontWeight: 600, color: bc < 0 ? T.red : T.textPrimary }}>{money(bc)}{bc ? usdLine(Math.abs(bc), usdRate) : null}</td>
                       {months.map(mk => {
                         const c = cellOf(code, mk); const tot = cellTot(c);
                         return (
-                          <td key={mk} style={{ ...nM, fontWeight: 600, color: tot ? T.textPrimary : T.textMuted }}>
+                          <td key={mk} data-im={"m:" + mk} style={{ ...nM, fontWeight: 600, color: tot ? T.textPrimary : T.textMuted }}>
                             {!tot ? "-" : (<>
                               {c.rec > 0 && <div style={{ color: T.green }}>{fmt(c.rec)}</div>}
                               {c.po > 0 && <div style={{ color: c.poLate ? T.amber : T.textPrimary }}>{fmt(c.po)}{c.poLate ? " ⚠" : ""}</div>}
@@ -716,24 +719,25 @@ function IncomingPlanTab({ plans, poEntries = [], usdRate = 0, tenderCosts = {},
                           </td>
                         );
                       })}
-                      <td style={{ ...nM, fontWeight: 600, background: "#f6faf6", color: T.textPrimary }}>{rowTot(code) ? fmt(rowTot(code)) : "-"}{rowTot(code) ? usdLine(rowTot(code), usdRate) : null}</td>
-                      <td style={{ ...nM, fontWeight: 600, background: "#eaeef5", color: bpo < 0 ? T.red : T.textPrimary }}>{money(bpo)}{bpo ? usdLine(Math.abs(bpo), usdRate) : null}</td>
+                      <td data-im="total" style={{ ...nM, fontWeight: 600, background: "#f6faf6", color: T.textPrimary }}>{rowTot(code) ? fmt(rowTot(code)) : "-"}{rowTot(code) ? usdLine(rowTot(code), usdRate) : null}</td>
+                      <td data-im="balance" style={{ ...nM, fontWeight: 600, background: "#eaeef5", color: bpo < 0 ? T.red : T.textPrimary }}>{money(bpo)}{bpo ? usdLine(Math.abs(bpo), usdRate) : null}</td>
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot>
-                <tr>
-                  <td style={{ ...cM, ...stickyBody0, fontWeight: 700, background: "#f1f5f9" }} colSpan={2}>TOTAL</td>
-                  <td style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(budgetOf))}{sum(budgetOf) ? usdLine(sum(budgetOf), usdRate) : null}</td>
+                <tr data-im-total>
+                  <td style={{ ...cM, ...stickyBody0, fontWeight: 700, background: "#f1f5f9", borderRight: "none" }}>TOTAL</td>
+                  <td className="im-name" style={{ ...cM, ...stickyBody1, zIndex: 3, background: "#f1f5f9" }}/>
+                  <td data-im="budget" style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(budgetOf))}{sum(budgetOf) ? usdLine(sum(budgetOf), usdRate) : null}</td>
                   <td style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(takeoffOf))}{sum(takeoffOf) ? usdLine(sum(takeoffOf), usdRate) : null}</td>
                   <td data-tkpct-total style={{ ...nM, fontWeight: 700, background: "#eef2f7", color: T.textMuted }}>-</td>
-                  <td style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(stockOf))}{sum(stockOf) ? usdLine(sum(stockOf), usdRate) : null}</td>
-                  <td style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(issuePOof))}{sum(issuePOof) ? usdLine(sum(issuePOof), usdRate) : null}</td>
-                  <td style={{ ...nM, fontWeight: 700, background: "#eef2f7", color: sum(balCostOf) < 0 ? T.red : T.textPrimary }}>{money(sum(balCostOf))}{sum(balCostOf) ? usdLine(Math.abs(sum(balCostOf)), usdRate) : null}</td>
-                  {months.map(mk => <td key={mk} style={{ ...nM, fontWeight: 650, background: "#e6ede6" }}>{colTot(mk) ? fmt(colTot(mk)) : "-"}{colTot(mk) ? usdLine(colTot(mk), usdRate) : null}</td>)}
-                  <td style={{ ...nM, fontWeight: 700, background: "#e6ede6" }}>{grand ? fmt(grand) : "-"}{grand ? usdLine(grand, usdRate) : null}</td>
-                  <td style={{ ...nM, fontWeight: 700, background: "#e2e8f2", color: sum(balPOof) < 0 ? T.red : T.textPrimary }}>{money(sum(balPOof))}{sum(balPOof) ? usdLine(Math.abs(sum(balPOof)), usdRate) : null}</td>
+                  <td data-im="stock" style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(stockOf))}{sum(stockOf) ? usdLine(sum(stockOf), usdRate) : null}</td>
+                  <td data-im="issue" style={{ ...nM, fontWeight: 700, background: "#eef2f7" }}>{money(sum(issuePOof))}{sum(issuePOof) ? usdLine(sum(issuePOof), usdRate) : null}</td>
+                  <td data-im="pending" style={{ ...nM, fontWeight: 700, background: "#eef2f7", color: sum(balCostOf) < 0 ? T.red : T.textPrimary }}>{money(sum(balCostOf))}{sum(balCostOf) ? usdLine(Math.abs(sum(balCostOf)), usdRate) : null}</td>
+                  {months.map(mk => <td key={mk} data-im={"m:" + mk} style={{ ...nM, fontWeight: 650, background: "#e6ede6" }}>{colTot(mk) ? fmt(colTot(mk)) : "-"}{colTot(mk) ? usdLine(colTot(mk), usdRate) : null}</td>)}
+                  <td data-im="total" style={{ ...nM, fontWeight: 700, background: "#e6ede6" }}>{grand ? fmt(grand) : "-"}{grand ? usdLine(grand, usdRate) : null}</td>
+                  <td data-im="balance" style={{ ...nM, fontWeight: 700, background: "#e2e8f2", color: sum(balPOof) < 0 ? T.red : T.textPrimary }}>{money(sum(balPOof))}{sum(balPOof) ? usdLine(Math.abs(sum(balPOof)), usdRate) : null}</td>
                 </tr>
               </tfoot>
             </table>

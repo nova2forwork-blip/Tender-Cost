@@ -22,7 +22,10 @@
                    "rounds": [ { "id": "r1", "planDate": "2026-09-22", "planAmount": "2000", "actualDate": "", "actualAmount": "" } ] } ] },
     { "id": "RF4", "date": "2026-09-05", "status": "PO Issued", "supplier": { "name": "Delta", "poNumber": "TEST-RF4" }, "paymentType": "credit", "creditDays": 30, "history": [],
       "items": [ { "id": "f1", "code": "511125", "amount": "0", "store": "",
-                   "rounds": [] } ] }
+                   "rounds": [] } ] },
+    { "id": "RF5", "date": "2026-10-01", "status": "PO Issued", "supplier": { "name": "Echo", "poNumber": "TEST-RF5" }, "paymentType": "credit", "creditDays": 30, "history": [],
+      "items": [ { "id": "h1", "code": "EX-9001", "amount": "700", "store": "",
+                   "rounds": [ { "id": "r1", "planDate": "2026-10-20", "planAmount": "700", "actualDate": "", "actualAmount": "" } ] } ] }
   ],
   "plans": [
     { "id": "RFP1", "isPlan": true, "date": "2026-09-06", "status": "PO Issued", "supplier": { "name": "", "poNumber": "" }, "paymentType": "credit", "creditDays": 30, "history": [],
