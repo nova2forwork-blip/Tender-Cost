@@ -259,10 +259,10 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
   const childrenOf = (code) => (subItemsByParent[code] || []).filter(k => !k.addedInMonth);
 
   // Effective value of a row: sum of its sub-items if it has any, else its own draft value.
-  const effectiveValue = (row) => {
+  const effectiveValue = (row, src = draft) => {
     const kids = !row.isExtra ? childrenOf(row.code) : [];
-    if (kids.length) return kids.reduce((s,k)=>s+(parseFloat(draft[k.code])||0),0);
-    return parseFloat(draft[row.code]) || 0;
+    if (kids.length) return kids.reduce((s,k)=>s+(parseFloat(src[k.code])||0),0);
+    return parseFloat(src[row.code]) || 0;
   };
 
   const visibleAccounts = ACCOUNTS.filter(a => !hiddenAccounts.includes(a.code));
@@ -296,7 +296,9 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
   // "เฉพาะที่มีค่า" = กติกาเดียวกับ Excel QS (core): ราคาเดิม · งานเพิ่มเดือนใดเดือนหนึ่ง · งบรวม ไม่เป็น 0 หลังปัดสตางค์
   // (เดิมดูแค่ราคาเดิม → รหัสที่มีแต่งานเพิ่มหายจากจอ แต่ท้ายตารางยังนับ แถวที่เห็นรวมกันไม่เท่าท้ายตาราง)
   const addMonths   = Object.keys(additions).filter(m => !m.startsWith("$"));
-  const hasValue    = (a) => qsRowShown({ baseline: effectiveValue(a), budget: rowGrand(a), monthAdds: addMonths.map(m => monthAddValue(additions, m, a.code)) });
+  const shownBy     = (a, src) => qsRowShown({ baseline: effectiveValue(a, src), budget: withWaste(effectiveValue(a, src)) + rowAddTotal(a), monthAdds: addMonths.map(m => monthAddValue(additions, m, a.code)) });
+  // ค่าที่บันทึกแล้ว "หรือ" ที่กำลังพิมพ์: ลบเลขจนว่างแถวยังอยู่จนกดบันทึก (เคอร์เซอร์ไม่หลุด) · พิมพ์ค่าใหม่ตอนปิดตัวกรองแล้วเปิด แถวก็ยังขึ้น (flows "QS แถวไม่หายตอนพิมพ์")
+  const hasValue    = (a) => shownBy(a, draft) || shownBy(a, tenderCosts);
   const hiddenEmptyCount = hideEmpty ? filtered.filter(a => !hasValue(a)).length : 0;
 
   const displayRows = (() => {
@@ -633,7 +635,7 @@ function QSBaselineTab({ project, tenderCosts, saveTenders, extraItems, addition
           </tbody>
           <tfoot>
             <tr style={{background:"#f8fafc",borderTop:`2px solid ${T.cardBorder}`}}>
-              <td colSpan={3} style={{padding:"12px 16px",color:T.textMuted,fontSize:13}}>{filtered.length} {t("รายการ","items")}</td>
+              <td colSpan={3} style={{padding:"12px 16px",color:T.textMuted,fontSize:13}}><span data-qs-count>{displayRows.length} {t("รายการ","items")}</span></td>
               <td style={{padding:"12px 16px",textAlign:"right",color:T.blue,fontVariantNumeric:"tabular-nums",fontWeight:650,fontSize:14}}>
                 {fmtZ(filtered.reduce((s,a)=>s+effectiveValue(a),0))}
                 {usdLine(filtered.reduce((s,a)=>s+effectiveValue(a),0), usdRate)}
@@ -694,13 +696,12 @@ const QSF_NARROW_MQ = "(max-width: 767px)";
 const QSF_EDGE = "3px 0 5px -2px rgba(15,23,42,0.13)";
 const qsFrzNarrow = (i, bg, z = 3) => i === 0 ? { ...qsFrz(0, bg, z), boxShadow: QSF_EDGE }
   : { position: "sticky", left: "auto", width: QSF_W[i], minWidth: QSF_W[i], maxWidth: QSF_W[i], background: bg, zIndex: z === 7 ? 4 : 1 };
-const qsFrzSpan3Narrow = (bg, z = 3) => ({ ...qsFrzSpan3(bg, z), left: "auto", boxShadow: "none" });
 // แถวรวมด้านล่าง: ตรึงไว้ (sticky bottom) ไม่ต้องเลื่อนลงไปดู
 const QSF_FOOT = { position: "sticky", bottom: 0, zIndex: 5, background: "#eef2f7" };
 function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAddExtra, onDeleteExtra, hiddenAccounts, setEditMode, project, registerMonthExport }) {
   const usdRate = effRate(project);  // อัตราแลกเปลี่ยน บาท/USD (0 = ปิดแสดง $)
   const narrow = useMedia(QSF_NARROW_MQ);
-  const frz = narrow ? qsFrzNarrow : qsFrz, frzSpan3 = narrow ? qsFrzSpan3Narrow : qsFrzSpan3;
+  const frz = narrow ? qsFrzNarrow : qsFrz, frzSpan3 = qsFrzSpan3;
   const thisMonth = todayStr().slice(0,7);
   const months = Object.keys(additions).filter(k=>!k.startsWith("$")).sort();
   const [month, setMonth] = useState(months.length ? months[months.length-1] : thisMonth);
@@ -724,6 +725,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   const [sortKey, setSortKey] = useState(null);   // "code" | "group" | "name" | "before" | "add" | "cum" | null
   const [sortDir, setSortDir] = useState(1);
   const [draftAdd, setDraftAdd] = useState({...(additions[month]||{})});
+  const [draftMonth, setDraftMonth] = useState(month);
   const [saved, setSaved] = useState(false);
   const [addExtraOpen, setAddExtraOpen] = useState(false);
   const [extraDraft, setExtraDraft] = useState({ code:"", name:"", group:GROUPS[0] });
@@ -772,7 +774,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   useEffect(() => {
     const switched = prevMonthRef.current !== month;
     prevMonthRef.current = month;
-    if (switched || !editingUnlocked) setDraftAdd({ ...(additions[month] || {}) });
+    if (switched || !editingUnlocked) { setDraftAdd({ ...(additions[month] || {}) }); setDraftMonth(month); }
   }, [month, additions, editingUnlocked]);
 
   // ตั้งธง "แก้ค้างยังไม่บันทึก" เมื่อ draftAdd ต่างจากค่าที่บันทึกไว้ของเดือนนี้
@@ -895,8 +897,11 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   const cumOf = (r) => cumBeforeOf(r) + rowMonthValue(r.code, month, draftAdd);
   // "เฉพาะที่มีค่า" ของเดือนที่เลือก = กติกาเดียวกับ Excel "Export เดือนนี้" (core): ราคาเดิม · รวมสะสม · ยอดที่พิมพ์เดือนนี้ (รวม + รายคอลัมน์)
   //   ยอดเดือนนี้แตกด้วย monthRowBreakdown (core) ตัวเดียวกับ Excel: ยอดรวมที่บันทึก · รายคอลัมน์ · "อื่น ๆ" + ยอดที่แถวนี้แสดงอยู่ (รวมรายการย่อย)
-  const hasValue = (r) => { const b = monthRowBreakdown({ [month]: draftAdd }, month, r.code, columns);
-    return qsMonthRowShown({ baseline: tenderCosts[r.code], cumulative: cumOf(r), monthValues: [rowMonthValue(r.code, month, draftAdd), b.total, ...b.vals, b.other] }); };
+  const shownBy = (r, src) => { const b = src ? monthRowBreakdown({ [month]: src }, month, r.code, columns) : monthRowBreakdown(additions, month, r.code, columnsOf(month)), v = rowMonthValue(r.code, month, src);
+    return qsMonthRowShown({ baseline: tenderCosts[r.code], cumulative: cumBeforeOf(r) + v, monthValues: [v, b.total, ...b.vals, b.other] }); };
+  // บันทึกแล้ว "หรือ" กำลังพิมพ์ เหมือนแท็บราคาเดิม (flows "QS แถวไม่หายตอนพิมพ์")
+  // เฟรมแรกหลังสลับเดือน draftAdd ยังเป็นของเดือนเก่า (รีเซ็ตใน effect) จึงไม่นับ (flows "ไม่โผล่แม้เฟรมเดียว")
+  const hasValue = (r) => (draftMonth === month && shownBy(r, draftAdd)) || shownBy(r, null);
 
   const handleSort = (key) => {
     if (sortKey === key) setSortDir(d => -d);
@@ -1343,7 +1348,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
             const add = monthTotalLive(m);
             const exists = months.includes(m); // เดือนที่มีจริง (ไม่ใช่ default เปล่า) ถึงลบได้
             return (
-              <div key={m} data-month={m} onClick={()=>goMonth(m)} ref={active?activeChipRef:null}
+              <div key={m} data-month={m} aria-current={active ? "true" : undefined} onClick={()=>goMonth(m)} ref={active?activeChipRef:null}
                 style={{position:"relative",flexShrink:0,textAlign:"left",padding:"10px 36px 10px 16px",borderRadius:12,border:`1.5px solid ${active?T.blue:T.cardBorder}`,
                   background:active?T.blue:T.card,cursor:"pointer",minWidth:140,transition:"all 0.15s"}}>
                 <div style={{fontSize:15,fontWeight:750,color:active?"#fff":T.textPrimary,marginBottom:3,letterSpacing:0.2}}>{monthShortLabel(m)}</div>
@@ -1758,7 +1763,12 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
           </tbody>
           <tfoot>
             <tr style={{background:"#eef2f7",borderTop:`2px solid ${T.textMuted}`}}>
-              <td colSpan={3} style={{padding:"14px 16px",color:T.textSecondary,fontSize:13,fontWeight:700, ...frzSpan3("#eef2f7"), bottom:0, zIndex:6}}>{t("รวม","Total")} {filtered.length} {t("รายการ","items")}</td>
+              {narrow ? (<>{/* จอแคบตรึงแค่ Acc. Code: ป้ายอยู่ในช่องนั้นจึงไม่เลื่อนหายตอนปัดตาราง (screens.js "ยังเห็นเมื่อปัดตารางไปขวาสุด") */}
+                <td data-qs-count-cell style={{padding:"14px 10px",color:T.textSecondary,fontSize:12.5,fontWeight:700,lineHeight:1.3, ...frz(0,"#eef2f7"), bottom:0, zIndex:6}}><span data-qs-count>{t("รวม","Total")} {displayRows.length} {t("รายการ","items")}</span></td>
+                <td style={{...frz(1,"#eef2f7"), bottom:0, zIndex:5}}/><td style={{...frz(2,"#eef2f7"), bottom:0, zIndex:5}}/>
+              </>) : (
+                <td data-qs-count-cell colSpan={3} style={{padding:"14px 16px",color:T.textSecondary,fontSize:13,fontWeight:700, ...frzSpan3("#eef2f7"), bottom:0, zIndex:6}}><span data-qs-count>{t("รวม","Total")} {displayRows.length} {t("รายการ","items")}</span></td>
+              )}
               <td style={{padding:"14px 16px",textAlign:"right",color:T.textPrimary,fontVariantNumeric:"tabular-nums",fontWeight:700,fontSize:14, ...frz(3,"#eef2f7"), bottom:0, zIndex:6}}>
                 {fmtZ(filtered.reduce((s,r)=>s+cumBeforeOf(r),0))}
                 {usdLine(filtered.reduce((s,r)=>s+cumBeforeOf(r),0), usdRate)}

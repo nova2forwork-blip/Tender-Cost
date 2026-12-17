@@ -164,5 +164,60 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(300);
     const o = (await kv("tcs-additions-p1"))["2026-10"]; ok("รวมสองเครื่อง: 50,000.10 + 0.20 + 7 = 50,007.30", o["511010"] === 50007.3 && o["511010:k1"] === 0.2 && o["511010:k2"] === 7, JSON.stringify(o));
   });
+  // แถวไม่หายตอนพิมพ์ (1.0.033): กติกา = ค่าที่บันทึกแล้ว "หรือ" ที่กำลังพิมพ์ ไม่เป็น 0 · ป้าย "รวม N รายการ" นับเฉพาะแถวที่เห็น
+  const countIs = async (page, n, rows, want, re) => { const shown = await page.locator(rows).count(), lbl = (await page.locator("[data-qs-count]").innerText()).trim();
+    ok(n, shown === want && re.test(lbl) && lbl.includes(String(shown)), `แถว ${shown} · ป้าย "${lbl}"`); };
+  const hiddenOf = async (page, tab) => +(((await page.locator(`[data-hide-empty='${tab}']`).innerText()).match(/ซ่อน (\d+)/) || [])[1] || 0);
+  const key = async (page, loc, v) => { await loc.focus(); await page.waitForTimeout(80); await loc.fill(v); await loc.press("Tab"); await page.waitForTimeout(120); };   // ช่องเงินตั้งข้อความตอน focus: โฟกัสก่อนแล้วค่อยพิมพ์
+  await run("QS แถวไม่หายตอนพิมพ์ (ราคาเดิม)", "qs", {}, async ({ page, kv, project }) => {
+    await project(); await page.waitForTimeout(250); await page.locator("[data-hide-empty='baseline']").click(); await page.waitForTimeout(150);
+    const rows = "tr[data-qs-row]", total = async () => (await page.locator("tfoot td").nth(1).innerText()).trim();
+    await countIs(page, "เปิดเฉพาะที่มีค่า: เห็น 2 แถว ป้าย 2 รายการ", rows, 2, /^2 รายการ$/); const hid0 = await hiddenOf(page, "baseline");
+    await page.locator("button", { hasText: "แก้ไข Tender Cost" }).click(); await page.waitForTimeout(150);
+    const cell = page.locator("tr[data-qs-row='511010'] input").first(); await key(page, cell, ""); await page.waitForTimeout(150);
+    ok("ลบเลขจนว่าง: แถว 511010 ยังอยู่ (ยังไม่บันทึก)", await page.locator("tr[data-qs-row='511010']").count() === 1);
+    await countIs(page, "ลบเลขจนว่าง: ป้ายยัง 2 รายการ", rows, 2, /^2 รายการ$/);
+    ok("ลบเลขจนว่าง: แถวรวม 200,000", /^200,000/.test(await total()), await total());
+    await key(page, cell, "150000"); await page.waitForTimeout(150);
+    ok("พิมพ์ต่อในแถวเดิมได้: แถวรวม 350,000", /^350,000/.test(await total()), await total());
+    await key(page, cell, ""); await page.locator("button", { hasText: "บันทึก Tender Cost" }).click(); await page.waitForTimeout(400);
+    ok("บันทึกช่องว่าง: แถว 511010 ซ่อน", await page.locator("tr[data-qs-row='511010']").count() === 0 && !parseFloat((await kv("tcs-tenders-p1"))["511010"]), JSON.stringify(await kv("tcs-tenders-p1")));
+    await countIs(page, "หลังบันทึก: ป้าย 1 รายการ", rows, 1, /^1 รายการ$/);
+    ok("หลังบันทึก: ปุ่มบอกซ่อนเพิ่ม 1", await hiddenOf(page, "baseline") === hid0 + 1, `${hid0} → ${await hiddenOf(page, "baseline")}`);
+    // ปิดตัวกรอง พิมพ์ในรหัสที่ว่าง แล้วเปิดตัวกรองก่อนบันทึก: แถวต้องขึ้น ไม่งั้นแถวรวมมีเงินที่มองไม่เห็นว่ามาจากไหน
+    await page.locator("[data-hide-empty='baseline']").click(); await page.locator("button", { hasText: "แก้ไข Tender Cost" }).click(); await page.waitForTimeout(150);
+    const c2 = page.locator("tr[data-qs-row='511020'] input").first(); await key(page, c2, "5000"); await page.locator("[data-hide-empty='baseline']").click(); await page.waitForTimeout(150);
+    ok("พิมพ์ตอนปิดตัวกรองแล้วเปิด: แถว 511020 (ยังไม่บันทึก) ขึ้น", await page.locator("tr[data-qs-row='511020']").count() === 1);
+    await countIs(page, "พิมพ์ตอนปิดตัวกรองแล้วเปิด: ป้าย 2 รายการ", rows, 2, /^2 รายการ$/);
+  });
+  await run("QS แถวไม่หายตอนพิมพ์ (รายเดือน)", "qs", {}, async ({ page, kv, project }) => {
+    await page.evaluate(() => { window.__KV["tcs-additions-p1"] = { "2026-10": { $saved: true, "511010": 1000 }, "2026-11": { $saved: true, "511020": 4000, "511017": -2500 } }; });
+    await project(); await page.getByText("รายการเพิ่มรายเดือน").click(); await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
+    await page.locator("[data-hide-empty='monthly']").click(); await page.waitForTimeout(150);
+    const rows = "tr[data-qsm-row]", has = async (c) => await page.locator(`tr[data-qsm-row='${c}']`).count() === 1;
+    await countIs(page, "พ.ย. เปิดเฉพาะที่มีค่า: 4 แถว (ราคาเดิม 2 + 4,000 + ติดลบ -2,500)", rows, 4, /^รวม 4 รายการ$/);
+    ok("ยอดติดลบ -2,500 ยังขึ้นแถว", await has("511017"));
+    const edit = () => page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click().then(() => page.waitForTimeout(150));
+    await edit(); const cell = page.locator("tr[data-qsm-row='511020'] input").first(); await cell.click(); await page.keyboard.press("Delete"); await page.waitForTimeout(150);   // คลิก = เลือกช่องแบบ Excel แล้วกด Delete
+    ok("เลือกช่อง 4,000 แล้วกด Delete: ช่องว่าง แถว 511020 ยังอยู่", await has("511020") && await cell.inputValue() === "", await cell.inputValue()); await countIs(page, "ลบจนว่าง: ป้ายยัง รวม 4 รายการ", rows, 4, /^รวม 4 รายการ$/);
+    const neg = page.locator("tr[data-qsm-row='511025'] input").first();
+    await page.locator("[data-hide-empty='monthly']").click(); await key(page, neg, "-1000"); await page.locator("[data-hide-empty='monthly']").click(); await page.waitForTimeout(150);
+    ok("พิมพ์ -1,000 (ยังไม่บันทึก) แล้วเปิดตัวกรอง: แถว 511025 ขึ้น", await has("511025")); await countIs(page, "ป้าย รวม 5 รายการ", rows, 5, /^รวม 5 รายการ$/);
+    await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(400);
+    const nov = (await kv("tcs-additions-p1"))["2026-11"];
+    ok("บันทึก: 511020 ว่าง → ซ่อน · 511025 -1,000 ติดลบยังขึ้น", !(await has("511020")) && await has("511025") && !parseFloat(nov["511020"]) && nov["511025"] == -1000, JSON.stringify(nov));
+    await countIs(page, "หลังบันทึก: รวม 4 รายการ", rows, 4, /^รวม 4 รายการ$/);
+    // ค่าที่พิมพ์ค้างไม่ติดไปเดือนอื่น: พิมพ์ 7,000 ที่ 511030 แล้วเปลี่ยนเดือนแบบไม่บันทึก
+    await page.locator("[data-hide-empty='monthly']").click(); await edit(); const c3 = page.locator("tr[data-qsm-row='511030'] input").first(); await key(page, c3, "7000");
+    await page.locator("[data-hide-empty='monthly']").click(); await page.waitForTimeout(100); ok("พิมพ์ 7,000 ที่ 511030: แถวขึ้นก่อนเปลี่ยนเดือน", await has("511030"));
+    // จับทุกเฟรมระหว่างสลับเดือน: ตอนชิป ต.ค. เป็นเดือนที่เลือก ต้องไม่มีแถว 511030 แม้เฟรมเดียว
+    await page.evaluate(() => { window.__leak = 0; const q = (c) => document.querySelector(`tr[data-qsm-row='${c}']`);
+      new MutationObserver(() => { if (q("511030") && document.querySelector("[data-month='2026-10'][aria-current]")) window.__leak++; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.locator("[data-month='2026-10']").first().click(); await page.waitForTimeout(150); if (await page.locator("[data-ui-ok]").count()) await page.locator("[data-ui-ok]").click(); await page.waitForTimeout(250);
+    ok("ต.ค.: ไม่มีแถว 511030 (ค่าค้างไม่ติดมา)", !(await has("511030")));
+    ok("ต.ค.: แถว 511030 ไม่โผล่แม้เฟรมเดียวตอนสลับเดือน", await page.evaluate(() => window.__leak) === 0, `${await page.evaluate(() => window.__leak)} ครั้ง`);
+    await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
+    ok("กลับ พ.ย.: 511030 ไม่ขึ้น และไม่ถูกบันทึก", !(await has("511030")) && !("511030" in ((await kv("tcs-additions-p1"))["2026-11"] || {})), JSON.stringify((await kv("tcs-additions-p1"))["2026-11"]));
+  });
   await browser.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e.stack); process.exit(2); });
