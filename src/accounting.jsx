@@ -2,18 +2,24 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ACCOUNTS, GROUPS, GRP_COLORS, codeText, ORPHAN_NAME, PO_STATUS, STATUS_CLR, T, WASTE_LBL, buildCombinedBudget, exportAccountList, fmt, fmt0, fmtDate, fmtK, hiddenSafeForPO, monthShortLabel, paymentStatus, poBilledAmount, poItems, poPaidAmount, poPayLines, poStatusLabel, poTotal, roundReceived, t, todayStr, acctRowShown, isOverBudget, budgetVariance, codeBalance } from "./core.jsx";
-import { BottomNav, CurrencyControl, Ico, SearchInput, Shell, StatCard, effRate, usdLine, useIsPhone } from "./ui.jsx";
+import { BottomNav, CurrencyControl, Ico, SearchInput, Shell, StatCard, effRate, usdLine, useIsPhone, useMedia } from "./ui.jsx";
 
 // ─── Accounting: ตารางรวมรายเดือน (ต้นทุน + Incoming/Received + Payment + PO) ────
 //  ต่อ Acc. Code เรียงซ้าย→ขวาให้อ่านเป็นสมการ: Tender Cost (งบ) − Stock (มีใน store)
 //  − Issue PO (PO ที่ออกแล้ว) = Balance PO. ตามด้วย 2 กลุ่มเดือน — ของเข้า
 //  (รับแล้ว/PO รอเข้า/แผน) และแผนจ่ายเงิน. โชว์เฉพาะเดือนที่มีข้อมูล + TOTAL แต่ละกลุ่ม.
+// จอ < 768px ตรึงแค่ Acc. Code แบบ QS รายเดือน/ของเข้ารายเดือน: รหัส 103 + ชื่อ 206px กินกล่อง 332px ที่จอ 390 เหลือที่ให้ตัวเลข 23px
+// Acc. Name ยังติดบน (หัว) / ล่าง (แถวรวม) แต่ left:auto ให้เลื่อนลอดใต้ Acc. Code (screens.js "บัญชี ตารางรวมเดือน")
+const MX_NARROW_MQ = "(max-width: 767px)";
+const MX_EDGE = "3px 0 5px -2px rgba(15,23,42,0.13)";
+const MX_FOOT_EDGE = `${MX_EDGE}, inset 0 1px 0 #cbd5e1`;   // inline ทับเส้นบนของ .lockhead tfoot td (core.jsx) ต้องใส่เส้นกลับในช่อง TOTAL
 function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hiddenAccounts, incomingPlan = [], usdRate = 0 }) {
   const accounts = exportAccountList(extraItems, hiddenSafeForPO(hiddenAccounts, poEntries), poEntries, incomingPlan)
     .map(a => a.orphan ? { ...a, name: t(ORPHAN_NAME, "(code no longer in the list)") } : a);
   const combined = buildCombinedBudget(tenderCosts, additions);
   const [aSearch, setASearch] = useState("");                       // ค้นหา Acc. Code/ชื่อบัญชี
   const [aSort, setASort] = useState({ key: "code", dir: "asc" });  // เรียงตามหัวคอลัมน์
+  const narrow = useMedia(MX_NARROW_MQ);
   // หัวตาราง 2 ชั้นล็อกตอนเลื่อนลง: ชั้นที่ 2 ต้องติดใต้ชั้นแรกพอดี → วัดความสูงจริงของชั้นแรก
   const mxTableRef = useRef(null), mxHead1Ref = useRef(null);
   useLayoutEffect(() => {
@@ -113,13 +119,14 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
   const num  = { ...cell, textAlign: "right", fontVariantNumeric: "tabular-nums" };
   const hCell = (bg) => ({ ...cell, background: bg, fontWeight: 650, color: T.textSecondary, textAlign: "center", position: "sticky", top: 0 });
   const hCell2 = (bg) => ({ ...hCell(bg), top: "var(--ah1, 37px)" });   // หัวตารางชั้นที่ 2 — ติดใต้ชั้นแรกพอดี
-  // ── ตรึงคอลัมน์แรก 2 ช่อง (รหัส/ชื่อบัญชี) ให้ไม่เลื่อนหายตอนดูเดือนไกล ๆ ──────
+  // ── ตรึงคอลัมน์แรก 2 ช่อง (รหัส/ชื่อบัญชี) ให้ไม่เลื่อนหายตอนดูเดือนไกล ๆ · จอ < 768px ตรึงแค่รหัส ──
   const COL1_W = 86;
   const C1_LEFT = `var(--c1w, ${COL1_W}px)`;   // ต่อจากคอลัมน์รหัสตามความกว้างจริง
-  const stickyBody0 = { position: "sticky", left: 0, background: "#fff", zIndex: 1 };
-  const stickyBody1 = { position: "sticky", left: C1_LEFT, background: "#fff", zIndex: 1 };
-  const stickyHead0 = { left: 0, zIndex: 3 };
-  const stickyHead1 = { left: C1_LEFT, zIndex: 3 };
+  const edge = narrow ? { boxShadow: MX_EDGE } : {};
+  const stickyBody0 = { position: "sticky", left: 0, background: "#fff", zIndex: 1, ...edge };
+  const stickyBody1 = narrow ? { background: "#fff" } : { position: "sticky", left: C1_LEFT, background: "#fff", zIndex: 1 };
+  const stickyHead0 = { left: 0, zIndex: 3, ...edge };
+  const stickyHead1 = narrow ? { left: "auto", zIndex: 2 } : { left: C1_LEFT, zIndex: 3 };
   const numCell = (v, bg) => (
     <td style={{ ...num, background: bg, color: v < 0 ? T.red : (v ? T.textPrimary : T.textMuted), fontWeight: v ? 500 : 450 }}>{money(v)}{v ? usdLine(Math.abs(v), usdRate) : null}</td>
   );
@@ -197,7 +204,8 @@ function AccountingMatrixTab({ tenderCosts, additions, poEntries, extraItems, hi
           {shownRows.length > 0 && (
             <tfoot>
               <tr>
-                <td style={{ ...cell, ...stickyBody0, fontWeight: 700, background: "#f1f5f9" }} colSpan={2}>TOTAL</td>
+                <td data-mx-total style={{ ...cell, ...stickyBody0, fontWeight: 700, background: "#f1f5f9", ...(narrow ? { boxShadow: MX_FOOT_EDGE } : { borderRight: "none" }) }}>TOTAL</td>
+                <td data-mx-total-name style={{ ...cell, background: "#f1f5f9", ...(narrow ? {} : { left: C1_LEFT, zIndex: 3 }) }}/>
                 {(() => { const v = totOf(r => r.budget); return <td style={{ ...num, fontWeight: 700, background: "#eef2f7" }}>{money(v)}{v ? usdLine(v, usdRate) : null}</td>; })()}
                 {(() => { const v = totOf(r => r.stock); return <td style={{ ...num, fontWeight: 700, background: "#eef2f7" }}>{money(v)}{v ? usdLine(v, usdRate) : null}</td>; })()}
                 {(() => { const v = totOf(r => r.committed); return <td style={{ ...num, fontWeight: 700, background: "#eef2f7" }}>{money(v)}{v ? usdLine(v, usdRate) : null}</td>; })()}

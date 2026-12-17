@@ -161,8 +161,9 @@ const grpProbe = (mode) => [...document.querySelectorAll(`[data-grp-head='${mode
         const g = await s.page.evaluate(gutterProbe); gutterSeen[`${role}/${key}`] = (gutterSeen[`${role}/${key}`] || 0) + g.over;
         ok(`${tag}: ปุ่มลอยไม่บังคอลัมน์ขวาสุดเมื่อปัดตารางสุดขวา`, g.fabL !== null && !g.hidden.length, g.hidden.slice(0, 3).join(" | ") || "ไม่เห็นปุ่มลอย");
         ok(`${tag}: แถวรวมสีต่อถึงขอบตาราง · ตารางที่ไม่ล้นไม่มีที่ว่างเพิ่ม`, !g.band.length && !g.extra.length, [...g.band, ...g.extra].slice(0, 3).join(" | "));
-        const PIN_390 = { baseline: "", inplan: "Acc. Code" };   // ตารางอื่นตรึงเท่าเดิม: ที่จอแคบรอบ 1.0.030 เปลี่ยนแค่ตาราง QS รายเดือน
-        if (key in PIN_390) { const got = await s.page.evaluate(() => [...document.querySelectorAll("table")].map(tb => [...(tb.querySelector("thead tr") || tb.querySelector("tr") || { children: [] }).children]
+        // ตารางอื่นตรึงเท่าเดิม: ที่จอแคบรอบ 1.0.030 เปลี่ยนแค่ตาราง QS รายเดือน · 1.0.035 ตารางรวมเดือนบัญชี · หัว 2 ชั้นดูชั้นล่าง (ชั้นบนเป็นหัวกลุ่ม)
+        const PIN_390 = { baseline: "", inplan: "Acc. Code", matrix: "Acc. Code" };
+        if (key in PIN_390) { const got = await s.page.evaluate(() => [...document.querySelectorAll("table")].map(tb => [...((tb.tHead && tb.tHead.rows[tb.tHead.rows.length - 1]) || tb.querySelector("tr") || { children: [] }).children]
           .filter(c => { const st = getComputedStyle(c); return st.position === "sticky" && st.left !== "auto"; }).map(c => c.innerText.replace(/[▲▼]/g, "").trim()).join("|")));
           ok(`${tag}: ตารางตรึงคอลัมน์เท่าเดิม (${PIN_390[key] || "ไม่ตรึง"})`, got.length > 0 && got.every(x => x === PIN_390[key]), JSON.stringify(got)); }
         await s.page.screenshot({ path: path.join(SHOTS, `390-${lang}-${role}-${key}.png`) });
@@ -341,6 +342,62 @@ const grpProbe = (mode) => [...document.querySelectorAll(`[data-grp-head='${mode
       } else if (width === 1400) ok(`${tag}: จอคอมบรรทัดเดียว (≤ 48px)`, hs.every(h => h.h <= 48), JSON.stringify(hs.map(h => h.h)));
       await p.evaluate(() => { document.querySelector("[data-tracking-tab]").scrollIntoView({ block: "start" }); window.scrollBy(0, -60); }); await p.waitForTimeout(150);
       await p.screenshot({ path: path.join(SHOTS, `grp-${width}-${lang}-${mode}.png`) });
+    } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+  }
+
+  // 9) บัญชี ตารางรวมเดือน (1.0.035): จอ < 768px ตรึงแค่ Acc. Code (เดิมตรึงรหัส + ชื่อ 309 จาก 332px เหลือที่ให้ตัวเลข 23px) · 768px ขึ้นไปตรึง 2 ช่องเหมือนเดิม
+  //    เลื่อนช่องตัวเลขแต่ละช่อง (แถวแรก + แถว TOTAL) มาชิดช่องที่ตรึง แล้วตัวเลขทั้งช่องต้องอยู่ในกล่องและไม่โดนบัง · แถว TOTAL พื้นทึบทุกช่อง แถวตัวเลขลอดใต้ไม่เห็น
+  const MX_CODES = ["511010", "511015", "511017", "511020", "511025", "511030", "511035", "511037", "511040", "511042", "511045", "511050", "511051", "511052", "511053",
+    "511055", "511060", "511062", "511063", "511065", "511070", "511075", "511080", "511085", "511090", "511093", "511095", "511100", "511105", "511110"];   // 30 รหัส ให้กล่องล้นแนวตั้งที่ 1400 × 950
+  const mxKV = () => ({ ...KV(), "tcs-tenders-p1": { ...Object.fromEntries(MX_CODES.map((c, i) => [c, 10000 * (i + 1) + 0.5])), $saved: true } });
+  const probeMatrix = () => {
+    const box = document.querySelector("[data-lockhead]"), tb = box && box.querySelector(":scope > table"); if (!tb) return null;
+    const head = [...tb.tHead.rows[tb.tHead.rows.length - 1].children].slice(0, 2), bad = [];
+    const pin = head.map(th => { const s = getComputedStyle(th); return s.position === "sticky" && s.left !== "auto"; });
+    box.scrollLeft = 0; const edge = Math.max(...head.filter((_, i) => pin[i]).map(th => th.getBoundingClientRect().right));
+    for (const [name, row] of [["แถวแรก", tb.querySelector("tbody tr[data-mx-row]")], ["แถว TOTAL", tb.tFoot && tb.tFoot.rows[0]]]) {
+      if (!row) { bad.push(`ไม่มี${name}`); continue; }
+      row.scrollIntoView({ block: "center" }); box.scrollLeft = 0;
+      [...row.children].slice(2).forEach((td, i) => {
+        box.scrollLeft += td.getBoundingClientRect().left - edge;
+        const rg = document.createRange(); rg.selectNodeContents(td); const rs = [...rg.getClientRects()].filter(r => r.width > 0), bx = box.getBoundingClientRect(), b = td.getBoundingClientRect();
+        if (!rs.length) return;
+        const L = Math.min(...rs.map(r => r.left)), R = Math.max(...rs.map(r => r.right)), hit = document.elementFromPoint((L + R) / 2, b.top + b.height / 2);
+        if (L < edge - 1 || R > bx.left + box.clientWidth + 1 || !(hit && td.contains(hit))) bad.push(`${name} ช่องที่ ${i + 3} (${td.innerText.trim().slice(0, 18)}) ตัวเลข ${Math.round(L)}–${Math.round(R)} · ตรึงถึง ${Math.round(edge)} · กล่องถึง ${Math.round(bx.left + box.clientWidth)} · โดน ${hit ? (hit.closest("td,th") || hit).innerText.trim().slice(0, 15) : "-"}`);
+      });
+    }
+    // จอแคบ: ปัดให้ช่องชื่อเลื่อนเข้าใต้ Acc. Code ครึ่งช่อง แล้วกลางช่อง Acc. Code (หัว · แถวแรก · TOTAL) ต้องยังเป็น Acc. Code ไม่ใช่ชื่อทับ
+    const under1 = [];
+    if (!pin[1]) for (const [name, row] of [["หัว", tb.tHead.rows[tb.tHead.rows.length - 1]], ["แถวแรก", tb.querySelector("tbody tr[data-mx-row]")], ["แถว TOTAL", tb.tFoot && tb.tFoot.rows[0]]]) {
+      if (!row) continue; row.scrollIntoView({ block: "center" }); box.scrollLeft = row.cells[1].getBoundingClientRect().width / 2;
+      const c = row.cells[0].getBoundingClientRect(), hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
+      if (!(hit && row.cells[0].contains(hit))) under1.push(`${name}: ${hit ? (hit.closest("td,th") || hit).innerText.trim().slice(0, 15) : "-"} ทับ Acc. Code`);
+    }
+    // แถว TOTAL ติดล่างกล่อง แถวตัวเลขลอดใต้: ทุกช่องต้องพื้นทึบ (แยก TOTAL เป็น 2 ช่องแล้วช่องชื่อห้ามโปร่ง) และมีเส้นบนครบทุกช่อง (inset ของ .lockhead tfoot td)
+    box.scrollLeft = 0; box.scrollTop = 0;
+    const foot = tb.tFoot && tb.tFoot.rows[0]; if (!foot) return { pin, bad, clear: ["ไม่มี tfoot"], under: false, noLine: [], under1, scrolls: false, foot: [] };
+    const clear = [...foot.children].filter(td => { const m = getComputedStyle(td).backgroundColor.match(/[\d.]+/g) || []; return m.length < 3 || (m.length === 4 && +m[3] < 1); }).map(td => td.cellIndex);
+    const fr = foot.cells[0].getBoundingClientRect(), under = [...tb.tBodies[0].rows].some(r => r.getBoundingClientRect().bottom > fr.top + 2);
+    const noLine = [...foot.children].filter(td => !/inset/.test(getComputedStyle(td).boxShadow)).map(td => td.cellIndex);
+    return { pin, bad, clear, under, noLine, under1, scrolls: box.scrollWidth > box.clientWidth + 1, foot: [...foot.children].slice(0, 2).map(td => td.innerText.trim()) };
+  };
+  for (const [vp, langs] of [[PHONE, ["th", "en"]], [{ name: "768px", width: 768, height: 1024 }, ["th"]], [DESKTOP, ["th", "en"]]]) for (const lang of langs) {
+    const tag = `${vp.name} ${lang} บัญชี ตารางรวมเดือน`, s = await openOr(tag, vp, lang, "accounting", true, { __KV: mxKV() }); if (!s) continue; const p = s.page;
+    try {
+      if (vp === PHONE) await p.locator("[data-bnav='matrix']").click(); else await p.getByRole("tab", { name: /^(ตารางรวมเดือน|Monthly matrix)$/ }).click();
+      await p.waitForTimeout(300);
+      const r = await p.evaluate(probeMatrix), narrow = vp.width < 768;
+      ok(`${tag}: ตรึง ${narrow ? "แค่ Acc. Code" : "Acc. Code + Acc. Name"}`, r && r.pin.join() === (narrow ? "true,false" : "true,true"), r && r.pin.join());
+      ok(`${tag}: เลื่อนแล้วเห็นตัวเลขทุกช่องเต็มช่อง (แถวแรก + แถว TOTAL) ไม่โดนช่องที่ตรึงบัง`, r && (!narrow || r.scrolls) && !r.bad.length, r && (r.bad.slice(0, 3).join(" | ") || `เลื่อนได้ ${r.scrolls}`));
+      ok(`${tag}: แถว TOTAL ทุกช่องพื้นทึบ มีแถวตัวเลขลอดใต้ให้ตรวจ`, r && !r.clear.length && r.under, r && JSON.stringify({ clear: r.clear, under: r.under }));
+      ok(`${tag}: แถว TOTAL แยก 2 ช่องตามคอลัมน์ (TOTAL + ช่องชื่อว่าง)`, r && r.foot.join("|") === "TOTAL|", r && r.foot.join("|"));
+      ok(`${tag}: แถว TOTAL มีเส้นบนครบทุกช่อง`, r && !r.noLine.length, r && JSON.stringify(r.noLine));
+      if (narrow) ok(`${tag}: ช่องชื่อเลื่อนลอดใต้ Acc. Code (หัว · แถวแรก · TOTAL)`, r && !r.under1.length, r && r.under1.join(" | "));
+      await p.evaluate(() => { const box = document.querySelector("[data-lockhead]"), tb = box.querySelector(":scope > table"), row = tb.querySelector("tbody tr[data-mx-row]");
+        row.scrollIntoView({ block: "center" }); box.scrollTop = 0; box.scrollLeft = 0; const fixed = [...tb.tHead.rows[1].children].slice(0, 2).filter(th => getComputedStyle(th).left !== "auto");
+        box.scrollLeft = row.children[2].getBoundingClientRect().left - Math.max(...fixed.map(th => th.getBoundingClientRect().right)); });
+      await p.waitForTimeout(150); await p.screenshot({ path: path.join(SHOTS, `mx-${vp.width}-${lang}-accounting-matrix.png`) });
     } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
     ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
   }
