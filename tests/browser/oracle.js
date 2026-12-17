@@ -29,6 +29,8 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
   const acctGroups = [...new Set([...topCodes, ...orphanCodes].map(groupOf))].filter(g => { const cs = [...topCodes, ...orphanCodes].filter(c => groupOf(c) === g); return shown(...[budgetOf, committedOf, stockOf, plannedOf].map(f => sum(cs, f))); });
   const poTotal = (p) => r2(sum(itemsOf(p), it => num(it.amount)));
   const budgetTotal = r2(sum(topCodes, budgetOf)), committed = r2(sum(po, poTotal)), stockTotal = r2(sum(po, p => sum(itemsOf(p), it => num(it.store))));
+  // การ์ด "งบคงเหลือ" หน้าจัดซื้อ = งบ − Stock − PO (เจ้าของเลือก 2026-12-16, v1.0.031) · การ์ดบัญชี "คงเหลือ" ยังเป็นงบ − PO
+  const budgetLeft = r2(budgetTotal - stockTotal - committed);
   // งวดรับของ / จ่ายเงิน
   const term = (p) => p.paymentType === "cash" ? 0 : (isNaN(parseInt(p.creditDays, 10)) ? 30 : parseInt(p.creditDays, 10));
   const received = (r) => !!r.actualDate && r.actualDate <= TODAY && num(r.actualAmount) > 0;
@@ -73,7 +75,7 @@ function createOracle({ accounts, tenders = {}, additions = {}, extra = [], hidd
   const imRows = [...new Set([...acctCodes, ...Object.keys(imCells).filter(c => imMonths.some(mk => imCell(c, mk) !== 0))])];
   const lines = po.flatMap(payLines), remain = (l) => Math.max(0, l.amount - l.paidAmount), notInYet = (l) => !l.received && !l.paid && l.payDate && l.payDate < TODAY;
   return {
-    TODAY, extra, months, waste, addOf, topCodes, qsCodes, orphanCodes, budgetOf, committedOf, stockOf, plannedOf, budgetTotal, committed, stockTotal, poTotal, payLines, lines, stage,
+    TODAY, extra, months, waste, addOf, topCodes, qsCodes, orphanCodes, budgetOf, committedOf, stockOf, plannedOf, budgetTotal, committed, stockTotal, budgetLeft, poTotal, payLines, lines, stage,
     paid: r2(sum(po, paidOf)), invoiced: r2(sum(po, invoicedOf)),
     itemPaid: (p, idx) => r2(sum(payLines(p).filter(l => l.idx === idx), l => l.paidAmount)),
     qs: { base: r2(sum(qsCodes, c => num(tenders[c]))), waste: r2(sum(qsCodes, waste)), add: r2(sum(qsCodes, addOf)) },

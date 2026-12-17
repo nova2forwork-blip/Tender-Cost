@@ -1,6 +1,6 @@
 // Tender Cost — แผนกจัดซื้อ (รายการ PO, ฟอร์ม PO, แผนของเข้า, ติดตาม)
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, incomingTable, incomingCellTotal, hasCents, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
+import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, incomingTable, incomingCellTotal, hasCents, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, projectBalance, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
 import { AccountPicker, BottomNav, CurrencyControl, DateInput, FormStep, Ico, MoneyInput, SearchInput, Shell, StatCard, StatusPicker, effRate, fmtMoneyInput, usdLine, useIsPhone } from "./ui.jsx";
 
 function PODetailModal({ po: rawPo, issues = [], onClose, onEdit, onDelete, onStatusChange, onChangePO, onOpenCode, session, usdRate=0, readOnly=false }) {
@@ -828,6 +828,8 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
   ];
   const tenderTotal = topLevelCodes.reduce((s,c) => s + (parseFloat(combinedBudget[c]) || 0), 0);
   const totalComm   = poEntries.reduce((s,p)=>s+poTotal(p),0);
+  const projBal     = projectBalance(tenderTotal, poEntries);
+  const projUsedPct = projBal.budget > 0 ? (projBal.stock + projBal.committed) / projBal.budget * 100 : null;
   const totalPaid   = poEntries.reduce((s,p)=>s+poPaidAmount(p),0);
   const paidCount   = poEntries.filter(p=>paymentStatus(p)==="paid").length;
 
@@ -1172,7 +1174,7 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
           </div>
         )}
         <div className="stat-grid has-lead" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:16,marginBottom:20}}>
-          <StatCard lead progress={tenderTotal>0 ? totalComm/tenderTotal*100 : null} label={t(`งบคงเหลือ (รวมเผื่อเศษ ${WASTE_LBL})`,`Budget remaining (incl. ${WASTE_LBL} wastage)`)} value={"฿"+fmt0(tenderTotal-totalComm)} thb={tenderTotal-totalComm} rate={usdRate} sub={tenderTotal>0?`Tender Cost ฿${fmt0(tenderTotal)} · ${t("ใช้ไป","used")} ${((totalComm/tenderTotal)*100).toFixed(1)}%`:"—"} color={tenderTotal-totalComm<0?T.red:T.textSecondary} icon={tenderTotal-totalComm<0?"⚠️":"💰"} accent={tenderTotal-totalComm<0?T.redBg:"#f8fafc"}/>
+          <StatCard lead progress={projUsedPct} label={t(`งบคงเหลือ (รวมเผื่อเศษ ${WASTE_LBL})`,`Budget remaining (incl. ${WASTE_LBL} wastage)`)} value={"฿"+fmt0(projBal.balance)} thb={projBal.balance} rate={usdRate} sub={`Tender Cost ฿${fmt0(projBal.budget)} − Stock ฿${fmt0(projBal.stock)} − PO ฿${fmt0(projBal.committed)}${projUsedPct != null ? ` · ${t("ใช้ไป","used")} ${projUsedPct.toFixed(1)}%` : ""}`} color={projBal.balance<0?T.red:T.textSecondary} icon={projBal.balance<0?"⚠️":"💰"} accent={projBal.balance<0?T.redBg:"#f8fafc"}/>
           <StatCard label={t("ผูกพันแล้ว (PO)","Committed (PO)")} value={"฿"+fmt0(totalComm)} thb={totalComm} rate={usdRate} sub={`${poEntries.length} ${t("รายการ","items")}`} color={T.amber} icon="📦" accent={T.amberBg}/>
           <StatCard label={t("ชำระแล้ว","Paid")} value={"฿"+fmt0(totalPaid)} thb={totalPaid} rate={usdRate} sub={`${paidCount} ${t("รายการ","items")} · ${t("จ่ายอัตโนมัติ","auto-paid")}`} color={T.green} icon="✅" accent={T.greenBg}/>
         </div>
@@ -1408,8 +1410,7 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
                 {row(remain < 0 ? t("เกินงบ","Over budget") : t("คงเหลือหลังใบนี้","Left after this"), Math.abs(remain), { id:"remain", color: remain < 0 ? T.red : T.green, bold:true })}
               </div>
             );
-            const projOther = poEntries.reduce((s,p)=> (!editingPlan && p.id===editId) ? s : s + poTotal(p), 0);
-            const projRemain = tenderTotal - projOther - formTotal;
+            const projOther = projectBalance(tenderTotal, otherPOs), proj = projectBalance(tenderTotal, otherPOs, form.items);
             // วันครบจ่ายโดยประมาณ: วันของเข้าตามแผน (งวดแรก) + เครดิต
             const credit = form.paymentType==="credit" ? (parseInt(form.creditDays)||DEFAULT_CREDIT_DAYS) : 0;
             const dues = form.items.filter(it => it.rounds?.[0]?.planDate).map(it => ({ id: it.id, code: it.code, plan: it.rounds[0].planDate, due: addDays(it.rounds[0].planDate, credit) }));
@@ -1420,11 +1421,12 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
 
                 <div data-sum="project" style={{padding:"8px 0 10px"}}>
                   <div style={{fontSize:13,fontWeight:650,color:T.textPrimary,marginBottom:4}}>{t("ทั้งโครงการ","Whole project")}</div>
-                  {row(t(`งบ QS (รวมเผื่อเศษ ${WASTE_LBL})`,`QS budget (incl. ${WASTE_LBL})`), tenderTotal, { id:"budget" })}
-                  {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), projOther, { id:"other", minus:true })}
+                  {row(t(`งบ QS (รวมเผื่อเศษ ${WASTE_LBL})`,`QS budget (incl. ${WASTE_LBL})`), proj.budget, { id:"budget" })}
+                  {row(t("Stock","Stock"), proj.stock, { id:"stock", minus:true })}
+                  {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), projOther.committed, { id:"other", minus:true })}
                   {row(thisLbl, formTotal, { id:"this", minus:true, color: formTotal ? T.amber : T.textSecondary })}
-                  {result(projRemain)}
-                  {bar(tenderTotal, projOther, formTotal)}
+                  {result(proj.balance)}
+                  {bar(proj.budget, proj.stock + projOther.committed, formTotal)}
                 </div>
 
                 {codes.length === 0 ? (

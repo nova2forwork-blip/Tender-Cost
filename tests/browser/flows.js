@@ -38,6 +38,25 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
     await sumIs("แก้ PO เดิม: ไม่นับ % ของตัวเองซ้ำ", /รวมทุก PO 100\.0%/);
   });
+  // ฟอร์ม PO สรุปงบ "ทั้งโครงการ" = งบ − Stock − PO อื่น − ใบนี้ (เจ้าของเลือก 2026-12-16 ให้ตรงกับการ์ดงบคงเหลือ/Balance Cost)
+  // งบรวม 114,444.33 + 206,000 = 320,444.33 · PO เดิม 60,000 Stock 5,000 · ใบใหม่ 10,000 Stock 2,000 → 243,444.33 · แก้ใบเดิม → 255,444.33
+  await run("สรุปงบทั้งโครงการหัก Stock", "procurement", {}, async ({ page, project }) => {
+    await page.evaluate(() => { window.__KV["tcs-po-p1"][0].items[0].store = "5000"; });
+    await project(); await page.waitForTimeout(300);
+    const sumRow = async (id) => { const s = await page.locator(`[data-sum="project"] [data-sum-row=${id}] span`).last().innerText(); return parseFloat(s.replace(/[^\d.]/g, "")); };
+    const rows = async () => Object.fromEntries(await Promise.all(["budget", "stock", "other", "this", "remain"].map(async k => [k, await sumRow(k)])));
+    const same = (n, got, exp) => ok(n, Object.keys(exp).every(k => Math.abs(got[k] - exp[k]) < 0.005), JSON.stringify(got));
+    ok("การ์ดงบคงเหลือ = งบ − Stock − PO", /255,444/.test(await page.locator(".stat-card", { hasText: "งบคงเหลือ" }).first().locator(".stat-val").innerText()), "");
+    await page.locator("button", { hasText: /\+ ?เพิ่ม PO/ }).first().click();
+    await page.locator("button", { hasText: "เลือก Account Code" }).first().click(); await page.keyboard.type(CODE); await page.keyboard.press("Enter"); await page.waitForTimeout(200);
+    await page.locator("label", { hasText: "มีใน store" }).locator("input").first().fill("2000"); await page.keyboard.press("Tab");
+    await page.locator("label", { hasText: "มูลค่า PO นี้" }).locator("input").first().fill("10000"); await page.keyboard.press("Tab"); await page.waitForTimeout(150);
+    same("PO ใหม่: ทั้งโครงการหัก Stock ทุกใบรวมใบนี้", await rows(), { budget: 320444.33, stock: 7000, other: 60000, this: 10000, remain: 243444.33 });
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    for (let i = 0; i < 2 && await page.locator("[data-ui-dialog]").count(); i++) { await page.locator("[data-ui-dialog] [data-ui-ok]").click(); await page.waitForTimeout(200); }
+    await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
+    same("แก้ PO เดิม: ไม่นับยอดและ Stock ของตัวเองซ้ำ", await rows(), { budget: 320444.33, stock: 5000, other: 0, this: 60000, remain: 255444.33 });
+  });
   // ยอดสั่งปัดสตางค์แล้วเป็น 0 (0.004 จากข้อมูลเก่า — ช่องกรอกปัดให้อยู่แล้ว) ต้องบันทึกไม่ได้เหมือน 0
   // ไม่งั้นเงินในงวดไม่มีที่นับใน Issue PO / แผนจ่าย
   await run("ยอดสั่งปัดแล้วเป็น 0", "procurement", {}, async ({ page, kv, project }) => {

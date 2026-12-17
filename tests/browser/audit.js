@@ -161,7 +161,7 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 
     });
 
     await visit("จัดซื้อ", "procurement", async ({ page, text, card, sheets }) => {
-      eq1("งบคงเหลือ = งบ − PO", await card("งบคงเหลือ"), O.budgetTotal - O.committed); eq1("ผูกพันแล้ว", await card("ผูกพันแล้ว"), O.committed); eq1("ชำระแล้ว", await card("ชำระแล้ว"), O.paid);
+      eq1("งบคงเหลือ = งบ − Stock − PO", await card("งบคงเหลือ"), O.budgetLeft); eq1("ผูกพันแล้ว", await card("ผูกพันแล้ว"), O.committed); eq1("ชำระแล้ว", await card("ชำระแล้ว"), O.paid);
       for (const st of ["waiting", "partial", "received", "paid"]) eq(`ชิปสถานะ ${st}`, numOf(await text(`[data-po-filter=${st}]`, "x")), O.stageCount(st), 0);
       eq("ชิปของเข้าล่าช้า", numOf(await text("[data-attention=late-incoming] b", "0")), O.lateCount, 0);
       eq("ท้ายตาราง PO = ผูกพัน", numOf(await page.locator("[data-po-table] tfoot td").nth(1).innerText()), O.committed);
