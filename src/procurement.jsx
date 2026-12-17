@@ -1,6 +1,6 @@
 // Tender Cost — แผนกจัดซื้อ (รายการ PO, ฟอร์ม PO, แผนของเข้า, ติดตาม)
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, incomingTable, incomingCellTotal, hasCents, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, projectBalance, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, poAmountForCode, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
+import { ACCOUNTS, DEFAULT_CREDIT_DAYS, codeText, HISTORY_ICON, INCOMING_BG, INCOMING_CLR, PAYMENT_BG, PAYMENT_CLR, PAYMENT_TYPE_BG, PAYMENT_TYPE_CLR, PO_STAGES, PO_STATUS, PayDateText, T, WASTE_LBL, accountOf, addDays, buildCombinedBudget, canEditPO, codeBalance, formBalance, netToOrder, incomingTable, incomingCellTotal, hasCents, roundCents, deliveryStatus, exportAccountList, fmt, fmt0, fmtDate, formatDateTime, hiddenSafeForPO, historyEntry, projectBalance, farFromPODate, incLabel, incomingStatus, poDataContext, poDataIssues, similarSupplier, unusualAmountIssues, supplierCounts, itemOrdered, itemPaidAmount, itemReceived, itemRemaining, itemSupplierName, migratePO, monthShortLabel, payLabel, payTypeLabelT, paymentStatus, takeoffPctOf, hasTypedPct, linePct, poDeliveries, poHistory, poItems, poLastUpdate, poNextDueDate, poNumbersLabel, poPaidAmount, poPaidDate, poReceivedDates, poRounds, poStage, poStageLabel, poStatusLabel, poSupplierLabel, poSupplierName, poSupplierText, poSuppliers, poTotal, relativeTime, roundPaid, roundPayDate, roundReceived, t, todayStr, uiAlert, uiConfirm, uiLocale, uid, withHistory } from "./core.jsx";
 import { AccountPicker, BottomNav, CurrencyControl, DateInput, FormStep, Ico, MoneyInput, SearchInput, Shell, StatCard, StatusPicker, effRate, fmtMoneyInput, usdLine, useIsPhone } from "./ui.jsx";
 
 function PODetailModal({ po: rawPo, issues = [], onClose, onEdit, onDelete, onStatusChange, onChangePO, onOpenCode, session, usdRate=0, readOnly=false }) {
@@ -390,13 +390,8 @@ function CodeSummaryModal({ code, poEntries = [], plans = [], budget = 0, usdRat
   const acc = accountOf(code);
   const lineOf = (p) => poItems(p).filter(it => it.code === code);
   const rows = poEntries.filter(p => lineOf(p).length > 0).map(p => {
-    const lines = lineOf(p);
-    return {
-      po: p,
-      amount: lines.reduce((s, it) => s + (parseFloat(it.amount) || 0), 0),
-      stock: lines.reduce((s, it) => s + (parseFloat(it.store) || 0), 0),
-      received: lines.reduce((s, it) => s + itemReceived(it), 0),
-    };
+    const { committed: amount, stock } = codeBalance(code, { poEntries: [p] });
+    return { po: p, amount, stock, received: lineOf(p).reduce((s, it) => s + itemReceived(it), 0) };
   });
   const planRows = plans.filter(pl => lineOf(pl).length > 0);
   const { stock: stockSum, committed: poSum, planned: planSum, balance } = codeBalance(code, { budget, poEntries, plans });
@@ -495,11 +490,11 @@ function CodeSummaryModal({ code, poEntries = [], plans = [], budget = 0, usdRat
                       <div style={{ fontSize: 12, color: T.textSecondary, marginTop: 1 }}>{poSupplierName(p)} · {fmtDate(p.date)}</div>
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 5 }}>
                         <span style={{ background: INCOMING_BG[inc], color: INCOMING_CLR[inc], fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 600 }}>{incLabel(inc)}</span>
-                        {r.stock > 0 && <span style={{ background: T.blueLight, color: T.blueDark, fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>Stock ฿{fmt(r.stock)}{budget > 0 ? ` · ${pctTxt(r.stock)}` : ""}</span>}
+                        {r.stock > 0 && <span data-code-po-stock style={{ background: T.blueLight, color: T.blueDark, fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>Stock ฿{fmt(r.stock)}{budget > 0 ? ` · ${pctTxt(r.stock)}` : ""}</span>}
                       </div>
                     </div>
                     <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <div style={{ fontWeight: 700, color: T.textPrimary, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>฿{fmt(r.amount)}</div>
+                      <div data-code-po-amt style={{ fontWeight: 700, color: T.textPrimary, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>฿{fmt(r.amount)}</div>
                       {usdLine(r.amount, usdRate)}
                       {budget > 0 && <div data-code-po-pct style={{ fontSize: 12, color: T.amber, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{pctTxt(r.amount)} {t("ของ Tender","of Tender")}</div>}
                       {poItems(p).length > 1 && <div style={{ fontSize: 11, color: T.textMuted }}>{t("ทั้งใบ","whole PO")} ฿{fmt(poTotal(p))}</div>}
@@ -853,15 +848,10 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
 
   // Budget / net / % helpers for the % field on each account-code line.
   const budgetForCode = (code) => parseFloat(combinedBudget[code])||0;
-  // ยอด PO ที่สั่งไปแล้ว + แผนที่มีอยู่แล้วของ code นี้ (ยกเว้นรายการที่กำลังแก้อยู่)
-  const otherCommitted = (code) => poEntries.reduce((s,p)=> (!editingPlan && p.id===editId) ? s : s + poAmountForCode(p, code), 0);
-  const otherPlanned   = (code) => plans.reduce((s,pl)=> (editingPlan && pl.id===editId) ? s : s + poAmountForCode(pl, code), 0);
-  // ของใน store ที่ "บันทึกไว้แล้ว" ในรายการ PO อื่นของ code นี้ (ยกเว้นรายการที่กำลังแก้อยู่)
-  // — ต้องหักด้วย ไม่งั้น "ต้องสั่งสุทธิ" ในฟอร์มจะไม่ตรงกับ Balance Cost ในตาราง
-  const otherStock = (code) => poEntries.reduce((s,p)=> (!editingPlan && p.id===editId) ? s : s + poItems(p).filter(it=>it.code===code).reduce((ss,it)=>ss+(parseFloat(it.store)||0),0), 0);
-  // "ต้องสั่งสุทธิ" = ยอดที่เหลือต้องสั่งจริง = งบ − store(ในฟอร์ม) − store ที่บันทึกไว้แล้ว − PO ที่สั่งแล้ว − แผนที่มี
-  // "ต้องสั่งสุทธิ" อ้างอิงจาก Take off (กรอกเอง) — ไม่ผูกกับงบโครงการ (QS) อีกต่อไป
-  const itemNet = (it) => (parseFloat(it.takeoff)||0) - (parseFloat(it.store)||0) - otherStock(it.code) - otherCommitted(it.code) - otherPlanned(it.code);
+  // แผนอื่นของรหัสนี้ ไม่นับแผนที่กำลังแก้ · PO อื่น = otherPOs (ประกาศด้านล่าง เรียกตอน render จึงใช้ได้)
+  const otherPlans = plans.filter(pl => !(editingPlan && pl.id === editId));
+  const otherPlanned = (code) => codeBalance(code, { plans: otherPlans }).planned;
+  const itemNet = (it) => netToOrder(it, { otherPOs, otherPlans });
   // "% ของยอดสั่ง" (กรอกเอง) = สั่งไปกี่ % ของ Take off — รวมทุก PO/แผนของรหัสเดียวกันต้องไม่เกิน 100%
   const pctNum = (v) => { const n = parseFloat(v); return String(v ?? "").trim() !== "" && !isNaN(n) ? n : 0; };
   const savedPct = (code) => [...poEntries.filter(p => editingPlan || p.id !== editId), ...plans.filter(pl => !(editingPlan && pl.id === editId))]
@@ -1385,7 +1375,6 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
           {/* สรุปงบข้างฟอร์ม — มีข้อมูลตั้งแต่เปิดฟอร์ม (ภาพรวมโครงการ) แล้วแตกเป็นรายรหัสเมื่อเลือก Account Code
               สมการแบบขั้นบันได: งบ − ที่ใช้ไปแล้ว − ใบนี้ = คงเหลือ พร้อมแถบสัดส่วน และวันครบจ่ายโดยประมาณ */}
           {(() => {
-            const amtOf = (it) => parseFloat(it.amount) || 0;
             const codes = [...new Set(form.items.filter(it => it.code).map(it => it.code))];
             const money = (v) => <span style={{fontVariantNumeric:"tabular-nums"}}>{fmt(v)}</span>;
             const thisLbl = form.isPlan ? t("แผนนี้","This plan") : t("PO ใบนี้","This PO");
@@ -1410,7 +1399,7 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
                 {row(remain < 0 ? t("เกินงบ","Over budget") : t("คงเหลือหลังใบนี้","Left after this"), Math.abs(remain), { id:"remain", color: remain < 0 ? T.red : T.green, bold:true })}
               </div>
             );
-            const projOther = projectBalance(tenderTotal, otherPOs), proj = projectBalance(tenderTotal, otherPOs, form.items);
+            const proj = formBalance({ budget: tenderTotal, otherPOs, formLines: form.items, isPlan: form.isPlan });
             // วันครบจ่ายโดยประมาณ: วันของเข้าตามแผน (งวดแรก) + เครดิต
             const credit = form.paymentType==="credit" ? (parseInt(form.creditDays)||DEFAULT_CREDIT_DAYS) : 0;
             const dues = form.items.filter(it => it.rounds?.[0]?.planDate).map(it => ({ id: it.id, code: it.code, plan: it.rounds[0].planDate, due: addDays(it.rounds[0].planDate, credit) }));
@@ -1423,29 +1412,25 @@ function ProcurementView({ project, updateProject: updateProjectProp, tenderCost
                   <div style={{fontSize:13,fontWeight:650,color:T.textPrimary,marginBottom:4}}>{t("ทั้งโครงการ","Whole project")}</div>
                   {row(t(`งบ QS (รวมเผื่อเศษ ${WASTE_LBL})`,`QS budget (incl. ${WASTE_LBL})`), proj.budget, { id:"budget" })}
                   {row(t("Stock","Stock"), proj.stock, { id:"stock", minus:true })}
-                  {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), projOther.committed, { id:"other", minus:true })}
+                  {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), proj.other, { id:"other", minus:true })}
                   {row(thisLbl, formTotal, { id:"this", minus:true, color: formTotal ? T.amber : T.textSecondary })}
                   {result(proj.balance)}
-                  {bar(proj.budget, proj.stock + projOther.committed, formTotal)}
+                  {bar(proj.budget, proj.stock + proj.other, formTotal)}
                 </div>
 
                 {codes.length === 0 ? (
                   <div style={{fontSize:12,color:T.textMuted,borderTop:`1px solid ${T.cardBorder}`,padding:"10px 0 2px"}}>{t("เลือก Account Code ในส่วนที่ 2 เพื่อดูงบของรหัสนั้น","Pick an Account Code in section 2 to see that code's budget")}</div>
                 ) : codes.map(code => {
                   const acc = accountOf(code);
-                  const budget = parseFloat(combinedBudget[code]) || 0;
-                  const lines = form.items.filter(it => it.code === code);
-                  const thisAmt = lines.reduce((s, it) => s + amtOf(it), 0);
-                  const stock = otherStock(code) + lines.reduce((s, it) => s + (parseFloat(it.store) || 0), 0);
-                  const ordered = otherCommitted(code), planned = otherPlanned(code);
-                  const remain = budget - stock - ordered - thisAmt;
+                  const { budget, stock, other: ordered, mine: thisAmt, balance: remain } = formBalance({ budget: combinedBudget[code], code, otherPOs, formLines: form.items, isPlan: form.isPlan });
+                  const planned = otherPlanned(code);
                   return (
                     <div key={code} data-sum="code" style={{borderTop:`1px solid ${T.cardBorder}`,padding:"10px 0"}}>
                       <div style={{fontSize:13,marginBottom:6}}><b style={{color:T.blue,fontVariantNumeric:"tabular-nums"}}>{codeText(code)}</b> <span style={{color:T.textSecondary}}>{acc?.name||""}</span></div>
-                      {row(t("งบ (QS)","Budget (QS)"), budget)}
-                      {row(t("Stock","Stock"), stock, { minus:true })}
-                      {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), ordered, { minus:true })}
-                      {row(thisLbl, thisAmt, { color:T.amber, minus:true })}
+                      {row(t("งบ (QS)","Budget (QS)"), budget, { id:"budget" })}
+                      {row(t("Stock","Stock"), stock, { id:"stock", minus:true })}
+                      {row(t("PO อื่นที่สั่งแล้ว","Other POs ordered"), ordered, { id:"other", minus:true })}
+                      {row(thisLbl, thisAmt, { id:"this", color:T.amber, minus:true })}
                       {result(remain)}
                       {bar(budget, stock + ordered, thisAmt)}
                       {planned > 0 && <div style={{fontSize:12,color:T.textMuted,marginTop:4}}>{t("ยังมีแผนของเข้าที่ยังไม่เป็น PO","Incoming plans not yet PO")}: {fmt(planned)}</div>}
