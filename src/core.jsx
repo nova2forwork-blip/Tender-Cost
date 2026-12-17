@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.032";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.033";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.033", date: "2026-12-17", th: ["QS \"เฉพาะที่มีค่า\" (ราคาเดิม + รายเดือน): ลบตัวเลขจนช่องว่างแล้วแถวไม่หายระหว่างแก้ แถวที่บันทึกไว้หรือที่กำลังพิมพ์มีค่ายังขึ้นจนกดบันทึก (เดิมแถวหายทันทีและเคอร์เซอร์หลุด) · ป้าย \"รวม N รายการ\" นับเฉพาะแถวที่เห็น (เดิมนับรหัสที่ซ่อนด้วย)", "QS รายเดือนบนมือถือ: ป้าย \"รวม N รายการ\" อยู่ในช่อง Acc. Code ที่ตรึงไว้ ปัดตารางไปขวาแล้วยังเห็น", "แถบหัวทุกฝ่าย: ปุ่มไอคอน (กลับ · หน้าโครงการ · สลับแผนก · ผู้ใช้) ขนาด 44px กดด้วยนิ้วง่ายขึ้น · จอแคบ (≤ 760px) ชื่อโครงการลงแถวล่างเต็มความกว้าง (เดิมจอ 320px เหลือ ~71px) · จอ ≤ 1100px ป้าย \"ดูอย่างเดียว · แก้ไขไม่ได้\" ลงแถวล่างพร้อมข้อความเต็ม (เดิมเหลือแค่รูปตา)"],
+    en: ["QS \"With value only\" (Baseline + Monthly): clearing a figure no longer drops the row while editing — rows with a saved or typed value stay until you save (the row used to vanish and lose the cursor) · the \"N items\" label counts only the rows shown (it used to include hidden codes)", "QS monthly on phones: the \"Total N items\" label sits in the pinned Acc. Code cell, so it stays visible when you scroll the table right", "Header on every department: icon buttons (Back · Projects · Switch department · User) are 44px for easier tapping · narrow screens (≤ 760px) put the project name on its own full-width row (it was ~71px at 320px) · at ≤ 1100px the \"View only · editing is off\" badge moves to the lower row with full text (it used to be just an eye icon)"] },
   { v: "1.0.032", date: "2026-12-17", th: ["จัดซื้อ ฟอร์มแผนของเข้า: กล่องสรุปงบไม่หัก \"มีใน store\" ของแผนที่กำลังกรอก (ระบบนับ Stock จาก PO เท่านั้น) คงเหลือที่เห็นจึงเท่ากับ Pending PO หลังบันทึก — ฟอร์ม PO ยังหักเหมือนเดิม","ฟอร์ม PO/แผน: \"คงเหลือหลังใบนี้\" และ \"ต้องสั่งสุทธิ\" ปัดสตางค์ — ยอดที่หักกันพอดี (เช่น 1,000.30 − 100.10 − 900.20) ไม่ขึ้น \"เกินงบ ฿0.00\" หรือ \"-0 (เกิน)\" สีแดงอีก เกินจริง 0.01 ยังเตือนสีแดง","ภายใน: สูตรซ้ำ 5 จุดสุดท้ายย้ายเข้าสูตรกลาง (formBalance · netToOrder · codeBalance) ทั้งแอปไม่เหลือสูตรซ้ำ"],
     en: ["Procurement incoming-plan form: the budget summary no longer deducts the plan's own \"In store\" (Stock only counts from POs), so the remaining figure equals Pending PO after saving — the PO form still deducts it","PO/plan form: \"Left after this\" and \"Net to order\" are rounded to cents — amounts that cancel exactly (e.g. 1,000.30 − 100.10 − 900.20) no longer show a red \"Over budget ฿0.00\" or \"-0 (over)\"; a real 0.01 overrun is still red","Internal: the last 5 duplicate formulas moved to the shared core (formBalance · netToOrder · codeBalance) — none left in the app"] },
   { v: "1.0.031", date: "2026-12-16", th: ["จัดซื้อ: การ์ด \"งบคงเหลือ\" หัก Stock ด้วย = Tender Cost − Stock − PO (เท่ากับ Balance Cost รวมทุกรหัส และผลรวม \"ต้องสั่งเพิ่ม\" ของหัวกลุ่ม) ใต้การ์ดแสดงสูตรพร้อมตัวเลข · \"ใช้ไป\" นับ Stock + PO", "ฟอร์ม PO สรุปงบ \"ทั้งโครงการ\": เพิ่มบรรทัด Stock และหัก Stock ก่อนบอกคงเหลือ/เกินงบ เหมือนส่วนรายรหัสด้านล่าง"],
@@ -934,16 +936,20 @@ const GLOBAL_CSS = `
   @media print { .fab-btn, .calc-pop, [data-table-top] { display: none !important; } body.has-fab { padding: 0 !important; } }
   /* แถบหัวบนจอเล็ก: เหลือบรรทัดเดียว (ซ่อนข้อความรอง) */
   @media (max-width: 760px) {
-    .shell-bar { padding: 8px 12px !important; gap: 8px !important; min-height: 52px !important; }
+    .shell-bar { padding: 6px 12px !important; gap: 2px 6px !important; min-height: 52px !important; }
+    .shell-bar nav { gap: 4px !important; }   /* 320px อังกฤษ: ป้าย Procurement + ปุ่ม 44px เกือบล้นแถว (screens.js "ของบนแถบหัวไม่ทับกัน") */
     .shell-bar .hdr-meta, .shell-bar .crumb-txt, .shell-bar .um-name, .shell-bar .crumb-sep, .shell-bar .hdr-lbl, .shell-bar .um-chev { display: none !important; }
     .shell-bar [data-user-menu] { padding: 3px !important; }
   }
   @media (max-width: 760px) { .shell-bar .sync-badge { font-size: 0 !important; gap: 0 !important; } }
-  /* ปุ่มสลับแผนก (บัญชี ↔ จัดซื้อ) + ป้ายดูอย่างเดียว: จอไม่เกิน 1100px เหลือแค่ไอคอน ให้ชื่อโครงการมีที่ และไม่ทับ sync/ปุ่มผู้ใช้ */
+  /* จอไม่เกิน 1100px (มือถือ/แท็บเล็ต): ปุ่มบนแถบหัวกดด้วยนิ้วได้ ≥ 44px · จอคอมคงขนาดเดิม ชื่อโครงการไม่แคบลง (screens.js "ปุ่มไอคอน ≥ 44px")
+     ปุ่มสลับแผนก (บัญชี ↔ จัดซื้อ) เหลือแค่ไอคอน ให้ชื่อโครงการมีที่ และไม่ทับ sync/ปุ่มผู้ใช้ */
   @media (max-width: 1100px) {
-    .shell-bar .ds-icon .ds-lbl, .shell-bar .vo-lbl { display: none !important; }
-    .shell-bar .ds-icon { padding: 0 !important; width: 36px; height: 36px; justify-content: center; }
-    .shell-bar [data-view-only] { padding: 4px 6px !important; }
+    .shell-bar .ds-icon .ds-lbl { display: none !important; }
+    .shell-bar .ds-icon { padding: 0 !important; width: 44px; height: 44px; justify-content: center; }
+    .shell-bar [data-tap] { width: 44px !important; height: 44px !important; }
+    .shell-bar .crumb-root, .shell-bar .dept-btn, .shell-bar [data-user-menu] { min-width: 44px !important; justify-content: center; }
+    .shell-bar button { min-height: 44px !important; }
   }
   /* เว้นพื้นที่ให้ปุ่มลอยมุมขวาล่าง — ไม่ให้ทับตาราง: จอกว้าง = แถบว่างด้านขวา · จอแคบ = เว้นท้ายหน้า */
   @media (min-width: 1024px) {

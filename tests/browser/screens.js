@@ -25,7 +25,7 @@ const measure = () => {
   const shown = (el) => { const b = el.getBoundingClientRect(), s = getComputedStyle(el); return b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const thai = new Set(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) if (/[฀-฾เ-๿]/.test(n.textContent) && n.parentElement && shown(n.parentElement)) thai.add(n.textContent.trim().slice(0, 40));
-  const bar = document.querySelector(".shell-bar"), over = []; let nameW = null;
+  const bar = document.querySelector(".shell-bar"), over = []; let nameW = null, hdr = null;
   if (bar) {
     const all = [...bar.querySelectorAll("button, span[title], [data-view-only], .sync-badge")].filter(shown), leaf = all.filter(a => !all.some(b => b !== a && a.contains(b)));
     const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.className || el.tagName).toString().trim().slice(0, 20);
@@ -33,12 +33,18 @@ const measure = () => {
       const a = leaf[i].getBoundingClientRect(), b = leaf[j].getBoundingClientRect();
       if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) over.push(`${label(leaf[i])} × ${label(leaf[j])}`);
     }
-    const name = [...bar.querySelectorAll("nav span[title]")][0]; nameW = name ? name.getBoundingClientRect().width : 0;
+    const name = bar.querySelector("[data-project-name]"); nameW = name ? name.getBoundingClientRect().width : 0;
+    // จอ ≤ 1100px (มือถือ/แท็บเล็ต) ปุ่มบนแถบหัวต้องกดด้วยนิ้วได้ (≥ 44px) · จอคอมคงขนาดเดิม ให้ชื่อโครงการไม่แคบลง
+    const icons = innerWidth > 1100 ? [] : [...bar.querySelectorAll("button[aria-label], .crumb-root, .dept-btn, [data-user-menu]")].filter(shown);
+    const vo = bar.querySelector("[data-view-only]");
+    hdr = { small: icons.map(b => [label(b), b.getBoundingClientRect()]).filter(([, r]) => Math.min(r.width, r.height) < 43.5).map(([l, r]) => `${l} ${Math.round(r.width)}×${Math.round(r.height)}`),
+      nIcons: icons.length, nameFull: name ? name.scrollWidth : 0, nameRow: !!(name && name.closest("[data-hdr-sub]")), h: bar.getBoundingClientRect().height,
+      vo: vo ? { sub: !!vo.closest("[data-hdr-sub]"), text: vo.innerText.trim() } : null };
   }
   const nav = document.querySelector("[data-bottom-nav]"), nb = nav && nav.getBoundingClientRect(), btns = [...document.querySelectorAll("[data-bnav]")].map(b => b.getBoundingClientRect());
   const cards = [...document.querySelectorAll(".stat-card")].filter(shown).map(c => c.getBoundingClientRect().right);
   return { scrollW: document.scrollingElement.scrollWidth, winW: innerWidth, winH: innerHeight, broken: (document.body.innerText.match(/\bundefined\b|\bNaN\b|\[object Object\]/g) || []).slice(0, 3),
-    thai: [...thai].slice(0, 6), over, nameW, hasBar: !!bar, nav: nav ? { top: nb.top, bottom: nb.bottom, height: nb.height, n: btns.length, minH: Math.min(...btns.map(b => b.height)) } : null,
+    thai: [...thai].slice(0, 6), over, nameW, hdr, hasBar: !!bar, nav: nav ? { top: nb.top, bottom: nb.bottom, height: nb.height, n: btns.length, minH: Math.min(...btns.map(b => b.height)) } : null,
     padBottom: parseFloat(getComputedStyle(document.body).paddingBottom) || 0, cardsRight: cards.length ? Math.max(...cards) : 0 };
 };
 
@@ -63,9 +69,15 @@ const measure = () => {
     ok(`${tag}: ไม่มี undefined / NaN บนจอ`, !m.broken.length, m.broken.join(" | "));
     ok(`${tag}: การ์ดสรุปอยู่ในจอ`, m.cardsRight <= m.winW + 1, `ขอบขวาการ์ด ${m.cardsRight}px`);
     if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+    // หน้าที่ใช้แถบหัว TopBar (รายการโครงการ) ปุ่มก็ต้อง ≥ 44px บนจอ ≤ 1100px และไม่ทับกัน
+    if (!inProject && m.hasBar) {
+      ok(`${tag}: ปุ่มบนแถบหัวไม่ทับกัน`, !m.over.length, m.over.join(" | "));
+      if (m.winW <= 1100) ok(`${tag}: ปุ่มบนแถบหัว ≥ 44px`, m.hdr.nIcons >= 1 && !m.hdr.small.length, m.hdr.small.join(" | "));
+    }
     if (inProject) {
       ok(`${tag}: ปุ่มบนแถบหัวไม่ทับกัน`, m.hasBar && !m.over.length, m.over.join(" | "));
-      ok(`${tag}: เห็นชื่อโครงการบนแถบหัว`, m.nameW >= 24, `กว้าง ${m.nameW}px`);
+      ok(`${tag}: เห็นชื่อโครงการบนแถบหัว (≥ 60px)`, m.nameW >= 60, `กว้าง ${m.nameW}px`);
+      if (m.winW <= 1100) ok(`${tag}: ปุ่มไอคอนบนแถบหัว ≥ 44px`, m.hdr && m.hdr.nIcons >= 2 && !m.hdr.small.length, m.hdr && m.hdr.small.join(" | "));
       if (phone) {
         ok(`${tag}: มีแถบเมนูล่างติดขอบจอ`, m.nav && m.nav.n >= 3 && Math.abs(m.nav.bottom - m.winH) <= 1, JSON.stringify(m.nav));
         ok(`${tag}: ปุ่มเมนูล่างสูงพอให้นิ้วแตะ (≥ 44px)`, m.nav && m.nav.minH >= 44, m.nav && m.nav.minH);
@@ -168,7 +180,14 @@ const measure = () => {
       });
     }
     const first = tb.querySelector("tbody tr[data-qsm-row]");
-    return { pin, bad, other, cells: first.children.length, scrolls: box.scrollWidth > box.clientWidth + 1 };
+    // ป้าย "รวม N รายการ" ต้องยังเห็นเมื่อปัดตารางไปขวาสุด ไม่ดันช่อง Acc. Code ให้กว้างขึ้น และอยู่บรรทัดเดียว
+    tb.querySelector("tfoot tr").scrollIntoView({ block: "center" }); box.scrollLeft = box.scrollWidth;
+    const lc = tb.querySelector("[data-qs-count-cell]"), lb = lc.getBoundingClientRect(), bx = box.getBoundingClientRect(), lbl = lc.querySelector("[data-qs-count]");
+    const hitL = document.elementFromPoint(Math.max(lb.left, bx.left) + 8, lb.top + lb.height / 2);
+    const count = { text: lbl.innerText.trim(), rows: tb.querySelectorAll("tbody tr[data-qsm-row]").length, seen: lb.left >= bx.left - 1 && lb.right <= bx.right + 1 && lc.contains(hitL),
+      lines: (() => { const rg = document.createRange(); rg.selectNodeContents(lbl); return new Set([...rg.getClientRects()].map(x => Math.round(x.top))).size; })(), codeW: Math.round(head[0].getBoundingClientRect().width), h: Math.round(lb.height) };
+    box.scrollLeft = 0;
+    return { pin, bad, other, count, cells: first.children.length, scrolls: box.scrollWidth > box.clientWidth + 1 };
   };
   for (const vp of [DESKTOP, PHONE]) for (const lang of ["th", "en"]) {
     const tag = `${vp.name} ${lang} QS ตารางรายเดือน`, s = await openOr(tag, vp, lang, "qs", true, { __KV: monthKV() }); if (!s) continue; const p = s.page;
@@ -183,6 +202,9 @@ const measure = () => {
         ok(`${tag} ${m}: ตรึง ${vp === PHONE ? "แค่ Acc. Code" : "4 ช่องซ้าย"}`, r && r.pin.join() === (vp === PHONE ? "true,false,false,false" : "true,true,true,true"), r && r.pin.join());
         ok(`${tag} ${m}: เลื่อนแล้วเห็นช่องตัวเลขทุกช่อง (แถวแรก + แถวรวม) ไม่โดนช่องที่ตรึงบัง`, r && r.cells > 5 && (vp !== PHONE || r.scrolls) && !r.bad.length, r && (r.bad.join(" | ") || `เลื่อนได้ ${r.scrolls}`));
         // 2026-09 = เดือนเก่าใน KV (บันทึกก่อนแยกคอลัมน์) ขึ้นคอลัมน์ล็อก "อื่น ๆ / รายการย่อย": ต้องอยู่ในช่องที่ตรวจทั้งแถวแรก (511010) และแถวรวม
+        const c = r && r.count;
+        ok(`${tag} ${m}: ป้าย "${c && c.text}" = จำนวนแถวที่เห็น และยังเห็นเมื่อปัดตารางไปขวาสุด`, c && c.seen && new RegExp(`\\b${c.rows}\\b`).test(c.text), JSON.stringify(c));
+        ok(`${tag} ${m}: ป้ายรวมอยู่บรรทัดเดียว ช่อง Acc. Code กว้าง 120px เท่าเดิม`, c && c.lines === 1 && c.codeW === 120 && c.h <= 56, JSON.stringify(c));
         if (m === "2026-09") ok(`${tag} ${m}: ตรวจคอลัมน์ "อื่น ๆ / รายการย่อย" ทั้งแถวแรกและแถวรวม`, r && r.other === 2, r && r.other);
         await p.waitForTimeout(150);   // ภาพหน้าจอ: ช่อง "อื่น ๆ" (ถ้ามี) หรือช่องตัวเลขแรกชิดช่องที่ตรึง · ทำหลังตรวจ เพราะตารางรีเซ็ตตำแหน่งเลื่อนหลังสลับเดือน
         await p.evaluate(() => { const tb = document.querySelector("[data-qs-month-table]"), box = tb.closest(".mscroll"), row = tb.querySelector("tbody tr[data-qsm-row]");
@@ -190,6 +212,30 @@ const measure = () => {
           box.scrollLeft = (row.querySelector("[data-qsm-other]") || row.children[5]).getBoundingClientRect().left - Math.max(...fixed.map(th => th.getBoundingClientRect().right)); });
         await p.screenshot({ path: path.join(SHOTS, `${vp.width}-${lang}-qs-monthly-${m}.png`) });
       }
+    } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+  }
+
+  // 6) แถบหัวที่ 1101 / 1100 / 360 / 320px (1.0.033): ปุ่มไอคอน 44px แล้วชื่อโครงการต้องไม่แคบลงกว่าเดิม
+  //    จอ ≤ 1100px ชื่อ + ป้ายดูอย่างเดียว (ข้อความเต็ม) ลงแถวล่างเต็มความกว้าง (เดิมบัญชีอังกฤษที่ 768px เหลือ 28px · 320px ไทย 71px)
+  for (const width of [1101, 1100, 768, 360, 320]) for (const lang of [320, 768].includes(width) ? ["th", "en"] : ["th"]) for (const [screen, role] of SCREENS.slice(2)) {
+    const vp = { name: `${width}px`, width, height: 800, isMobile: width < 768, hasTouch: width < 768 }, tag = `${width}px ${lang} ${screen} แถบหัว`;
+    const s = await openOr(tag, vp, lang, role, true); if (!s) continue;
+    try {
+      if (screen === "บัญชีดูจัดซื้อ") { await s.page.locator("[data-dept-switch]").click(); await s.page.waitForTimeout(350); }
+      const m = await s.page.evaluate(measure), h = m.hdr || {}, narrow = width <= 1100;
+      ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`);
+      ok(`${tag}: ของบนแถบหัวไม่ทับกัน`, m.hasBar && !m.over.length, m.over.join(" | "));
+      if (width <= 1100) ok(`${tag}: ปุ่มไอคอน ≥ 44px`, h.nIcons >= 2 && !h.small.length, (h.small || []).join(" | "));
+      // จอคอม (1101px): แถบหัวคงขนาดเดิม 58px ชื่อไม่แคบลงเพราะปุ่ม (1.0.032: บัญชี 260px · บัญชีดูจัดซื้อ 124px ที่ชื่อยาว)
+      else ok(`${tag}: จอคอมแถบหัวสูงเท่าเดิม 58px`, Math.round(h.h) === 58, `${h.h}px`);
+      ok(`${tag}: ชื่อโครงการ ≥ 60px`, m.nameW >= 60, `กว้าง ${m.nameW}px`);
+      if (narrow) ok(`${tag}: ชื่อโครงการอยู่แถวล่าง เห็นเต็มหรือเต็มความกว้างจอ`, h.nameRow && m.nameW >= Math.min(h.nameFull, m.winW - 40) - 1, `แถวล่าง ${h.nameRow} · ${m.nameW}/${h.nameFull}px`);
+      if (narrow) ok(`${tag}: แถบหัวสูงไม่เกิน 96px`, h.h <= 96, `${h.h}px`);
+      if (screen === "บัญชีดูจัดซื้อ") ok(`${tag}: ป้ายดูอย่างเดียว ${width <= 1100 ? "อยู่แถวล่างพร้อมข้อความเต็ม" : "อยู่บนแถวเดียวกับชื่อ"}`,
+        h.vo && h.vo.sub === (width <= 1100) && (width > 1100 || /แก้ไขไม่ได้|editing is off/.test(h.vo.text)), JSON.stringify(h.vo));
+      if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+      await s.page.locator(".shell-bar").first().screenshot({ path: path.join(SHOTS, `hdr-${width}-${lang}-${role}${screen === "บัญชีดูจัดซื้อ" ? "-peek" : ""}.png`) });
     } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
     ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
   }

@@ -795,7 +795,7 @@ function TopBar({ onBack, title, sub, brand = false, children }) {
     <div className="app-header shell-bar" style={{background:"#fff",borderTop:`3px solid ${T.blue}`,borderBottom:`1px solid ${T.cardBorder}`,padding:"9px 28px",display:"flex",alignItems:"center",gap:12,minHeight:58}}>
       {onBack && (
         <button onClick={onBack} title={t("กลับหน้าก่อนหน้า","Go back")} aria-label={t("กลับ","Back")}
-          style={{border:`1px solid ${T.cardBorder}`,background:"#fff",color:T.textSecondary,cursor:"pointer",borderRadius:8,width:36,height:36,display:"grid",placeItems:"center",flexShrink:0}}>
+          style={{border:`1px solid ${T.cardBorder}`,background:"#fff",color:T.textSecondary,cursor:"pointer",borderRadius:8,width:36,height:36,display:"grid",placeItems:"center",flexShrink:0}} data-tap>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
         </button>
       )}
@@ -867,40 +867,46 @@ const DEPT_STYLE = {
   accounting:  { color:"#047857", bg:"#e3f5ec", label:() => t("บัญชี","Accounting") },
 };
 // deptSwitch = { label, title, onClick } → ปุ่มสลับไปดูอีกแผนก (บัญชี ↔ จัดซื้อแบบดูอย่างเดียว)
-// viewOnly   = true → ป้าย "ดูอย่างเดียว" ต่อท้ายชื่อแผนก
-// จอไม่เกิน 1100px: ปุ่มสลับแผนกและป้ายดูอย่างเดียวเหลือแค่ไอคอน (ข้อความยังอยู่ใน aria-label/title) ไม่งั้นชื่อโครงการถูกบีบเหลือ 0 และปุ่มทับ sync/ผู้ใช้
+// viewOnly   = true → ป้าย "ดูอย่างเดียว" ต่อท้ายชื่อแผนก (จอไม่เกิน 1100px ลงแถวล่างกับชื่อโครงการพร้อมข้อความเต็ม ไม่เหลือแค่รูปตาที่เดาความหมายไม่ออก)
+// จอไม่เกิน 1100px: ปุ่มสลับแผนกเหลือแค่ไอคอน (ข้อความยังอยู่ใน aria-label/title) ไม่งั้นชื่อโครงการถูกบีบเหลือ 0 และปุ่มทับ sync/ผู้ใช้
+const HDR_TOUCH_MQ = "(max-width: 1100px)";
 function Shell({ role, color, project, onBack, onHome, onDept, children, syncedAt, syncing, session, onLogout, deptSwitch = null, viewOnly = false }) {
   const dept = DEPT_STYLE[role] || DEPT_STYLE.qs;
+  // จอ ≤ 1100px: ปุ่ม 44px (data-tap) ทำให้แถวแรกไม่เหลือที่ให้ชื่อ (บัญชีอังกฤษที่ 768px เหลือ 12px · 320px ~23px)
+  //   จึงย้ายชื่อ + ป้ายดูอย่างเดียวลงแถวล่างเต็มความกว้าง (screens.js "ชื่อโครงการอยู่แถวล่าง")
+  const subRow = useMedia(HDR_TOUCH_MQ);
   const iconBtn = { border:`1px solid ${T.cardBorder}`, background:"#fff", color:T.textSecondary, cursor:"pointer", borderRadius:8, width:36, height:36, display:"grid", placeItems:"center", flexShrink:0 };
+  const name = <span data-project-name title={project.name} style={{fontSize:15,fontWeight:650,color:T.textPrimary,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{project.name}</span>;
+  const vo = viewOnly && (
+    <span data-view-only title={t("ดูข้อมูลได้ แต่แก้ไขไม่ได้","You can view but not edit")} aria-label={subRow ? t("ดูอย่างเดียว · แก้ไขไม่ได้","View only · editing is off") : t("ดูอย่างเดียว","View only")}
+      style={{background:"#f1f5f9",color:T.textSecondary,border:`1px solid ${T.cardBorder}`,borderRadius:6,padding:"2px 7px",fontSize:11.5,fontWeight:650,whiteSpace:"nowrap",flexShrink:0,display:"inline-flex",alignItems:"center",gap:4}}>
+      <Ico name="eye" size={13} /><span>{subRow ? t("ดูอย่างเดียว · แก้ไขไม่ได้","View only · editing is off") : t("ดูอย่างเดียว","View only")}</span>
+    </span>
+  );
   return (
     <div style={{minHeight:"100vh",background:T.bg,display:"flex",flexDirection:"column"}}>
-      <div className="app-header shell-bar" style={{background:"#fff",borderTop:`3px solid ${dept.color}`,borderBottom:`1px solid ${T.cardBorder}`,padding:"9px 28px",display:"flex",alignItems:"center",gap:12,minHeight:58}}>
-        <button onClick={onBack} title={t("กลับหน้าก่อนหน้า","Go back")} aria-label={t("กลับ","Back")} style={iconBtn}>
+      <div className="app-header shell-bar" style={{background:"#fff",borderTop:`3px solid ${dept.color}`,borderBottom:`1px solid ${T.cardBorder}`,padding:"9px 28px",display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,rowGap:4,minHeight:58}}>
+        <button data-tap onClick={onBack} title={t("กลับหน้าก่อนหน้า","Go back")} aria-label={t("กลับ","Back")} style={iconBtn}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
         </button>
         <nav aria-label={t("ตำแหน่งหน้า","Breadcrumb")} style={{display:"flex",alignItems:"center",gap:8,minWidth:0,flex:1}}>
           {onHome && (
-            <button className="crumb-root" onClick={onHome} title={t("ไปหน้าเลือกโครงการ","Go to projects")}
-              style={{border:"none",background:"none",padding:"4px 2px",cursor:"pointer",fontSize:14,color:T.textSecondary,display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap"}}>
+            <button className="crumb-root" onClick={onHome} title={t("ไปหน้าเลือกโครงการ","Go to projects")} aria-label={t("หน้าโครงการ","Projects")}
+              style={{border:"none",background:"none",padding:"4px 2px",cursor:"pointer",fontSize:14,color:T.textSecondary,display:"flex",alignItems:"center",justifyContent:"center",gap:6,whiteSpace:"nowrap",flexShrink:0}}>
               <Ico name="home" size={16} /><span className="crumb-txt">{t("หน้าโครงการ","Projects")}</span>
             </button>
           )}
           {onHome && <span className="crumb-sep" style={{color:T.textMuted}}>/</span>}
-          <span title={project.name} style={{fontSize:15,fontWeight:650,color:T.textPrimary,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{project.name}</span>
+          {!subRow && name}
           {onDept ? (
-            <button onClick={onDept} title={t("เปลี่ยนแผนก","Switch department")}
-              style={{border:"none",background:dept.bg,color:dept.color,borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,cursor:"pointer",display:"flex",alignItems:"center",gap:4,whiteSpace:"nowrap",flexShrink:0}}>
-              {dept.label()} <Ico name="chevrons" size={12} />
+            <button className="dept-btn" onClick={onDept} title={t("เปลี่ยนแผนก","Switch department")}
+              style={{border:"none",background:"none",padding:0,cursor:"pointer",display:"flex",alignItems:"center",flexShrink:0}}>
+              <span style={{background:dept.bg,color:dept.color,borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,display:"flex",alignItems:"center",gap:4,whiteSpace:"nowrap"}}>{dept.label()} <Ico name="chevrons" size={12} /></span>
             </button>
           ) : (
             <span style={{background:dept.bg,color:dept.color,borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,whiteSpace:"nowrap",flexShrink:0}}>{dept.label()}</span>
           )}
-          {viewOnly && (
-            <span data-view-only title={t("ดูข้อมูลได้ แต่แก้ไขไม่ได้","You can view but not edit")} aria-label={t("ดูอย่างเดียว","View only")}
-              style={{background:"#f1f5f9",color:T.textSecondary,border:`1px solid ${T.cardBorder}`,borderRadius:6,padding:"2px 7px",fontSize:11.5,fontWeight:650,whiteSpace:"nowrap",flexShrink:0,display:"inline-flex",alignItems:"center",gap:4}}>
-              <Ico name="eye" size={13} /><span className="vo-lbl">{t("ดูอย่างเดียว","View only")}</span>
-            </span>
-          )}
+          {!subRow && vo}
           {deptSwitch && (
             <button data-dept-switch className={deptSwitch.icon ? "ds-icon" : undefined} onClick={deptSwitch.onClick} title={deptSwitch.title || deptSwitch.label} aria-label={deptSwitch.label}
               style={{border:`1px solid ${T.cardBorder}`,background:"#fff",color:T.textSecondary,borderRadius:8,padding:"4px 10px",fontSize:12.5,fontWeight:650,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0,display:"inline-flex",alignItems:"center",gap:5}}>
@@ -911,6 +917,7 @@ function Shell({ role, color, project, onBack, onHome, onDept, children, syncedA
         {project.area && <span className="hdr-meta" style={{fontSize:12,color:T.textMuted,whiteSpace:"nowrap"}}>{project.area} ft² · {project.panels} Panels</span>}
         <SyncBadge light syncing={syncing} syncedAt={syncedAt}/>
         <UserMenu session={session} onLogout={onLogout} />
+        {subRow && <div data-hdr-sub style={{flexBasis:"100%",display:"flex",alignItems:"center",gap:8,minWidth:0,paddingBottom:2}}>{name}{vo}</div>}
       </div>
       <div style={{flex:1,overflow:"auto"}}>{children}</div>
     </div>
