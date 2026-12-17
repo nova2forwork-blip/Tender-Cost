@@ -1129,6 +1129,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   const selDragRef = useRef(false);
   const anchorRef = useRef(null);   // {ri,ci} for shift-extend / drag origin
   const dragModeRef = useRef(null); // {mode:"replace"|"add", base:Set}
+  const dragPtRef = useRef(null);   // ตำแหน่งเมาส์ล่าสุดระหว่างลาก: ตารางเลื่อนใต้เมาส์ที่อยู่นิ่ง เบราว์เซอร์ยิง mouseenter ที่จุดเดิม ไม่นับเป็นการลาก
   const inSel = (ri, ci) => selSet.has(ri + ":" + ci);
   const selCount = selSet.size;
   // คืน null ถ้าคอลัมน์ไม่มีอยู่แล้ว (เช่นเลือกช่องค้างไว้แล้วลบคอลัมน์/สลับเดือน) — กันหน้าพัง
@@ -1174,9 +1175,13 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
       dragModeRef.current = { mode: "replace" };
     }
     selDragRef.current = true;
+    dragPtRef.current = { x: e.clientX, y: e.clientY };
   };
-  const onCellEnter = (ri, ci) => {
+  const onCellEnter = (ri, ci, e) => {
     if (!selDragRef.current || !dragModeRef.current || !anchorRef.current) return;
+    const pt = dragPtRef.current;
+    if (e && pt && e.clientX === pt.x && e.clientY === pt.y) return;
+    if (e) dragPtRef.current = { x: e.clientX, y: e.clientY };
     const rk = rectKeys(anchorRef.current, { ri, ci });
     if (dragModeRef.current.mode === "add") {
       const s = new Set(dragModeRef.current.base);
@@ -1423,53 +1428,53 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
           <span>{t("ลากคลุมเลือก · Shift+คลิก ขยายช่วง · Ctrl/Cmd+คลิก เลือก/ยกเลิกทีละช่อง · Ctrl/Cmd+C คัดลอก · Delete ล้าง · วางจาก Excel เติมทั้งบล็อก","Drag to select · Shift+click to extend · Ctrl/Cmd+click to toggle a cell · Ctrl/Cmd+C to copy · Delete to clear · paste from Excel to fill a block")}</span>
           <div style={{flex:1,minWidth:8}}/>
           <button onClick={selectAll} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}>{t("เลือกทั้งหมด","Select all")}</button>
-          {selCount>0 && (
-            <>
+          {/* ปุ่มชุดนี้อยู่ตลอดในโหมดแก้ไข (ปิดไว้ตอนยังไม่เลือก): เดิมโผล่ตอนกดเซลล์ แถบตัดบรรทัดดันตารางลงระหว่างกดค้าง (flows.js "คลิกขอบบนเซลล์") */}
+          <span data-sel-tools style={{display:"inline-flex",alignItems:"center",gap:8,flexWrap:"wrap",opacity:selCount?1:0.45}}>
               <span style={{background:T.blueLight,color:T.blue,fontWeight:700,fontSize:11,padding:"3px 9px",borderRadius:6,whiteSpace:"nowrap"}}>{t("เลือก","Selected")} {selCount}</span>
-              <button onClick={copySelection} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}><Ico name="copy" size={13} /> {t("คัดลอก","Copy")}</button>
-              <button onClick={clearSelection} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap",color:T.red,borderColor:T.red}}><Ico name="trash" size={13} /> {t("ล้างที่เลือก","Clear")}</button>
-              <button onClick={deselectAll} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}}>✕</button>
-            </>
-          )}
+              <button onClick={copySelection} disabled={!selCount} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}><Ico name="copy" size={13} /> {t("คัดลอก","Copy")}</button>
+              <button onClick={clearSelection} disabled={!selCount} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap",color:T.red,borderColor:T.red}}><Ico name="trash" size={13} /> {t("ล้างที่เลือก","Clear")}</button>
+              <button onClick={deselectAll} disabled={!selCount} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}}>✕</button>
+          </span>
         </div>
       )}
 
       {/* ไฮไลต์เอง: ลากเลือกเซลล์แล้วจัดรูปแบบ (หนา/เอียง/ขีดเส้นใต้/ขนาด/สีพื้น/สีตัวอักษร) — ใช้ได้แม้ไม่ได้อยู่โหมดแก้ไข */}
-      {selCount>0 && (
-        <div style={{display:"flex",alignItems:"center",gap:6,margin:"-8px 2px 14px",fontSize:11,color:T.textMuted,flexWrap:"wrap"}}>
+      {/* โหมดแก้ไขจองที่ไว้ตลอด (จางและกดไม่ได้ตอนยังไม่เลือก): เดิมแถบโผล่ตอนกดเซลล์ ตารางเลื่อนลง 30px ใต้เมาส์ แล้วลากคลุมแถวบนไปด้วย Delete จึงลบช่องที่ไม่ได้เลือก */}
+      {(selCount>0 || editingUnlocked) && (
+        <div data-fmt-bar aria-disabled={!selCount} style={{display:"flex",alignItems:"center",gap:6,margin:"-8px 2px 14px",fontSize:11,color:T.textMuted,flexWrap:"wrap",opacity:selCount?1:0.45,pointerEvents:selCount?"auto":"none"}}>
           {!editingUnlocked && (
             <span style={{background:T.blueLight,color:T.blue,fontWeight:700,fontSize:11,padding:"3px 9px",borderRadius:6,whiteSpace:"nowrap"}}>{t("เลือก","Selected")} {selCount}</span>
           )}
           {(() => {
             const on = { padding:0,width:26,height:24,borderRadius:6,border:`1px solid ${T.cardBorder}`,background:"#fff",cursor:"pointer",fontSize:13,lineHeight:1,color:T.textPrimary };
             return (<>
-              <button onClick={()=>toggleCellFmt("b")} title={t("ตัวหนา","Bold")} style={{...on,fontWeight:900}}>B</button>
-              <button onClick={()=>toggleCellFmt("i")} title={t("ตัวเอียง","Italic")} style={{...on,fontStyle:"italic",fontFamily:"Georgia,serif"}}>I</button>
-              <button onClick={()=>toggleCellFmt("u")} title={t("ขีดเส้นใต้","Underline")} style={{...on,textDecoration:"underline"}}>U</button>
-              <button onClick={()=>bumpFontSize(-1)} title={t("ลดขนาดตัวอักษร","Smaller")} style={{...on,fontSize:11}}>A−</button>
-              <button onClick={()=>bumpFontSize(1)} title={t("เพิ่มขนาดตัวอักษร","Larger")} style={{...on,fontSize:15,fontWeight:700}}>A+</button>
+              <button disabled={!selCount} onClick={()=>toggleCellFmt("b")} title={t("ตัวหนา","Bold")} style={{...on,fontWeight:900}}>B</button>
+              <button disabled={!selCount} onClick={()=>toggleCellFmt("i")} title={t("ตัวเอียง","Italic")} style={{...on,fontStyle:"italic",fontFamily:"Georgia,serif"}}>I</button>
+              <button disabled={!selCount} onClick={()=>toggleCellFmt("u")} title={t("ขีดเส้นใต้","Underline")} style={{...on,textDecoration:"underline"}}>U</button>
+              <button disabled={!selCount} onClick={()=>bumpFontSize(-1)} title={t("ลดขนาดตัวอักษร","Smaller")} style={{...on,fontSize:11}}>A−</button>
+              <button disabled={!selCount} onClick={()=>bumpFontSize(1)} title={t("เพิ่มขนาดตัวอักษร","Larger")} style={{...on,fontSize:15,fontWeight:700}}>A+</button>
             </>);
           })()}
           <span style={{width:1,height:18,background:T.cardBorder,margin:"0 2px"}}/>
           <span style={{fontWeight:700,color:T.textSecondary,whiteSpace:"nowrap"}}>{t("ไฮไลต์พื้น","Fill")}:</span>
           {["#FEF3C7","#D1FAE5","#FEE2E2","#DBEAFE","#E5E7EB"].map(bg=>(
-            <button key={bg} onClick={()=>applyCellFmt({bg})} title={t("ใส่สีพื้นให้ช่องที่เลือก","Fill selected cells")}
+            <button disabled={!selCount} key={bg} onClick={()=>applyCellFmt({bg})} title={t("ใส่สีพื้นให้ช่องที่เลือก","Fill selected cells")}
               style={{width:22,height:22,borderRadius:6,border:`1px solid ${T.cardBorder}`,background:bg,cursor:"pointer",padding:0}}/>
           ))}
-          <button onClick={()=>applyCellFmt({bg:null})} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}} title={t("ล้างสีพื้น","Remove fill")}>{t("ล้างพื้น","No fill")}</button>
+          <button disabled={!selCount} onClick={()=>applyCellFmt({bg:null})} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}} title={t("ล้างสีพื้น","Remove fill")}>{t("ล้างพื้น","No fill")}</button>
           <span style={{width:1,height:18,background:T.cardBorder,margin:"0 2px"}}/>
           <span style={{fontWeight:700,color:T.textSecondary,whiteSpace:"nowrap"}}>{t("สีตัวอักษร","Text")}:</span>
           {[["#DC2626","แดง","red"],["#059669","เขียว","green"],["#2563EB","น้ำเงิน","blue"],["#0F172A","ดำ","black"]].map(([fg,nm,en])=>(
-            <button key={fg} onClick={()=>applyCellFmt({fg})} title={t(`สีตัวอักษร ${nm}`,`Text color ${en}`)}
+            <button disabled={!selCount} key={fg} onClick={()=>applyCellFmt({fg})} title={t(`สีตัวอักษร ${nm}`,`Text color ${en}`)}
               style={{width:22,height:22,borderRadius:6,border:`1px solid ${T.cardBorder}`,background:"#fff",color:fg,cursor:"pointer",padding:0,fontWeight:800,fontSize:13,lineHeight:1}}>A</button>
           ))}
-          <button onClick={()=>applyCellFmt({fg:null})} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}} title={t("ล้างสีตัวอักษร","Reset text color")}>↺ {t("สีปกติ","Default")}</button>
+          <button disabled={!selCount} onClick={()=>applyCellFmt({fg:null})} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}} title={t("ล้างสีตัวอักษร","Reset text color")}>↺ {t("สีปกติ","Default")}</button>
           {!editingUnlocked && (
             <>
               <span style={{width:1,height:18,background:T.cardBorder,margin:"0 2px"}}/>
-              <button onClick={selectAll} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}>{t("เลือกทั้งหมด","Select all")}</button>
-              <button onClick={copySelection} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}><Ico name="copy" size={13} /> {t("คัดลอก","Copy")}</button>
-              <button onClick={deselectAll} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}}>✕</button>
+              <button disabled={!selCount} onClick={selectAll} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}>{t("เลือกทั้งหมด","Select all")}</button>
+              <button disabled={!selCount} onClick={copySelection} className="btn-ghost" style={{padding:"3px 10px",fontSize:11,whiteSpace:"nowrap"}}><Ico name="copy" size={13} /> {t("คัดลอก","Copy")}</button>
+              <button disabled={!selCount} onClick={deselectAll} className="btn-ghost" style={{padding:"3px 8px",fontSize:11,whiteSpace:"nowrap"}}>✕</button>
             </>
           )}
         </div>
@@ -1643,7 +1648,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                         return (
                           <td key={c.id}
                             onMouseDown={e=>onCellDown(i,ci,e)}
-                            onMouseEnter={()=>onCellEnter(i,ci)}
+                            onMouseEnter={e=>onCellEnter(i,ci,e)}
                             style={{padding:"8px 10px",textAlign:"right",...(on?{background:"#dbeafe",boxShadow:`inset 0 0 0 1.5px ${T.blue}`}:{})}}>
                             {editingUnlocked ? (
                               <MoneyInput allowNegative value={draftAdd[ck]??""} onChange={v=>setDraftAdd(d=>({...d,[ck]:v}))}
@@ -1661,7 +1666,7 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
                     ) : (
                       <td
                         onMouseDown={!hasKids?e=>onCellDown(i,0,e):undefined}
-                        onMouseEnter={!hasKids?()=>onCellEnter(i,0):undefined}
+                        onMouseEnter={!hasKids?e=>onCellEnter(i,0,e):undefined}
                         style={{padding:"8px 16px",textAlign:"right",...(inSel(i,0)&&!hasKids?{background:"#dbeafe",boxShadow:`inset 0 0 0 1.5px ${T.blue}`}:{})}}>
                         {hasKids ? (
                           <div style={{width:130,marginLeft:"auto",padding:"7px 10px",textAlign:"right",fontVariantNumeric:"tabular-nums",background:T.amberBg,borderRadius:8,color:T.amber,fontWeight:650,fontSize:13}}>

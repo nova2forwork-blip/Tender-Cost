@@ -48,6 +48,51 @@ const measure = () => {
     padBottom: parseFloat(getComputedStyle(document.body).paddingBottom) || 0, cardsRight: cards.length ? Math.max(...cards) : 0 };
 };
 
+// 1.0.034 จอ < 1024px ปุ่มลอย (↑ / เครื่องคิดเลข) อยู่มุมขวาล่าง: ตารางที่ล้นต้องปัดสุดขวาแล้วเนื้อหาช่องขวาสุดทุกแถว (รวมแถวรวม) พ้นปุ่ม
+// ตารางที่ไม่ล้น / จอคอม ต้องไม่มีที่ว่าง 74px เพิ่ม · แถวรวมสีต่อถึงขอบกล่อง
+const gutterProbe = () => {
+  const GUT = 74, fabs = [...document.querySelectorAll(".fab-btn")].map(b => b.getBoundingClientRect()).filter(r => r.width > 0);
+  const fabL = fabs.length ? Math.min(...fabs.map(r => r.left)) : null, out = { fabL, over: 0, fit: 0, hidden: [], band: [], extra: [] };
+  for (const box of document.querySelectorAll(".hscroll, .mscroll, .fatscroll")) {
+    const tb = box.querySelector(":scope > table"), bx = box.getBoundingClientRect(); if (!tb || !bx.width || !bx.height) continue;
+    const keep = box.scrollLeft; box.scrollLeft = box.scrollWidth;
+    const right = tb.getBoundingClientRect().right, over = box.scrollWidth > box.clientWidth + 1;
+    const edge = [...tb.rows].map(r => r.cells[r.cells.length - 1]).filter(c => c && Math.abs(c.getBoundingClientRect().right - right) < 2);
+    if (over && innerWidth < 1024) {
+      out.over++;
+      for (const c of edge) {
+        const rg = document.createRange(); rg.selectNodeContents(c); const rs = [...rg.getClientRects()].filter(r => r.width > 0); if (!rs.length) continue;
+        const cr = Math.max(...rs.map(r => r.right)); if (fabL === null || cr > fabL - 4) out.hidden.push(`"${c.innerText.trim().slice(0, 18)}" ขวา ${Math.round(cr)} / ปุ่มลอย ${fabL && Math.round(fabL)}`);
+      }
+      const foot = tb.tFoot && tb.tFoot.rows[0];
+      if (foot) {
+        foot.scrollIntoView({ block: "center" }); box.scrollLeft = box.scrollWidth; const fr = foot.getBoundingClientRect(), b2 = box.getBoundingClientRect();
+        const hit = document.elementFromPoint(Math.min(b2.right, fr.right) - 3, fr.top + fr.height / 2);
+        if (!hit || !foot.contains(hit)) out.band.push(`แถวรวมขอบขวาเป็น ${hit ? hit.tagName + " " + (hit.innerText || "").trim().slice(0, 15) : "-"}`);
+      }
+    } else {
+      if (!over) out.fit++;
+      edge.forEach(c => { const pr = parseFloat(getComputedStyle(c).paddingRight); if (pr >= GUT) out.extra.push(`"${c.innerText.trim().slice(0, 18)}" padding-right ${pr}px ${over ? "จอคอม" : "ตารางไม่ล้น"}`); });
+    }
+    box.scrollLeft = keep;
+  }
+  return out;
+};
+// หัวกลุ่มแท็บติดตาม: ไม่มีอะไรล้นออกนอกหัว (การ์ด overflow:hidden เคยตัดตัวเลขขวาทิ้ง) · ชื่อรหัสไม่ถูกบีบต่ำกว่า min(ชื่อเต็ม, 120px) ไม่เกิน 2 บรรทัด
+const grpProbe = (mode) => [...document.querySelectorAll(`[data-grp-head='${mode}']`)].map(h => {
+  const r = h.getBoundingClientRect(), kids = [...h.querySelectorAll("span, b, button")].filter(k => k.getBoundingClientRect().width > 0);
+  const cut = kids.filter(k => { const q = k.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || q.bottom > r.bottom + 1; }).map(k => k.innerText.trim().slice(0, 15));
+  const nm = h.querySelector("[data-grp-name]"), btn = h.querySelector("[data-open-code]"); let name = null;
+  if (nm) {
+    const ghost = nm.cloneNode(true); Object.assign(ghost.style, { position: "absolute", visibility: "hidden", whiteSpace: "nowrap", width: "auto", maxWidth: "none", flex: "none" }); h.appendChild(ghost);
+    const full = ghost.getBoundingClientRect().width; ghost.remove(); const nr = nm.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(nm);
+    const code = nm.previousElementSibling.getBoundingClientRect();   // ช่องปุ่มสรุปรหัสวัดจากปลายตัวอักษร ไม่ใช่กล่องชื่อที่ยืดได้
+    name = { w: Math.round(nr.width), full: Math.round(full), lines: new Set([...rg.getClientRects()].map(x => Math.round(x.top))).size, withCode: nr.top < code.bottom && code.top < nr.bottom,
+      btnGap: btn ? Math.round(btn.getBoundingClientRect().left - Math.max(...[...rg.getClientRects()].map(x => x.right))) : null, btnSameRow: btn ? Math.abs(btn.getBoundingClientRect().top - nr.top) < nr.height : null };
+  }
+  return { text: h.innerText.replace(/\s+/g, " ").trim(), h: Math.round(r.height), sw: h.scrollWidth - h.clientWidth, cut, name, pct: !!h.querySelector("[data-grp-pct]") };
+});
+
 (async () => {
   const url = await buildApp(), browser = await launch();
   const open = async (vp, lang, role, enter, extra = {}) => {
@@ -101,6 +146,7 @@ const measure = () => {
     await s.close();
   }
 
+  const gutterSeen = {};
   // 2) มือถือ: กดทุกแท็บในเมนูล่างของแต่ละแผนก แล้วหน้ายังไม่ล้นจอ (Export ข้ามไว้ เพราะไม่เปลี่ยนหน้า)
   for (const lang of ["th", "en"]) for (const [screen, role] of DEPTS) {
     const probe = await openOr(`มือถือ ${lang} ${screen}`, PHONE, lang, role, true); if (!probe) continue;
@@ -112,6 +158,9 @@ const measure = () => {
         const m = await s.page.evaluate(measure);
         ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`); ok(`${tag}: ไม่มี undefined / NaN บนจอ`, !m.broken.length, m.broken.join(" | "));
         if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+        const g = await s.page.evaluate(gutterProbe); gutterSeen[`${role}/${key}`] = (gutterSeen[`${role}/${key}`] || 0) + g.over;
+        ok(`${tag}: ปุ่มลอยไม่บังคอลัมน์ขวาสุดเมื่อปัดตารางสุดขวา`, g.fabL !== null && !g.hidden.length, g.hidden.slice(0, 3).join(" | ") || "ไม่เห็นปุ่มลอย");
+        ok(`${tag}: แถวรวมสีต่อถึงขอบตาราง · ตารางที่ไม่ล้นไม่มีที่ว่างเพิ่ม`, !g.band.length && !g.extra.length, [...g.band, ...g.extra].slice(0, 3).join(" | "));
         const PIN_390 = { baseline: "", inplan: "Acc. Code" };   // ตารางอื่นตรึงเท่าเดิม: ที่จอแคบรอบ 1.0.030 เปลี่ยนแค่ตาราง QS รายเดือน
         if (key in PIN_390) { const got = await s.page.evaluate(() => [...document.querySelectorAll("table")].map(tb => [...(tb.querySelector("thead tr") || tb.querySelector("tr") || { children: [] }).children]
           .filter(c => { const st = getComputedStyle(c); return st.position === "sticky" && st.left !== "auto"; }).map(c => c.innerText.replace(/[▲▼]/g, "").trim()).join("|")));
@@ -121,6 +170,9 @@ const measure = () => {
       ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
     }
   }
+
+  // ตารางที่ต้องล้นที่ 390px (ไม่งั้นข้อ "ปุ่มลอยไม่บัง" ผ่านเพราะไม่มีอะไรให้ตรวจ)
+  for (const k of ["accounting/dashboard", "accounting/matrix", "qs/baseline", "qs/monthly", "procurement/inplan", "procurement/tracking"]) ok(`มือถือ ${k}: มีตารางปัดซ้าย-ขวาให้ตรวจปุ่มลอย`, gutterSeen[k] > 0, JSON.stringify(gutterSeen));
 
   // 3) ปุ่มสลับภาษาบนหน้าเข้าสู่ระบบ: สลับไป-กลับได้ และจำภาษาที่เลือก
   const login = await openOr("สลับภาษา", DESKTOP, "th", null, false);
@@ -236,6 +288,59 @@ const measure = () => {
         h.vo && h.vo.sub === (width <= 1100) && (width > 1100 || /แก้ไขไม่ได้|editing is off/.test(h.vo.text)), JSON.stringify(h.vo));
       if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
       await s.page.locator(".shell-bar").first().screenshot({ path: path.join(SHOTS, `hdr-${width}-${lang}-${role}${screen === "บัญชีดูจัดซื้อ" ? "-peek" : ""}.png`) });
+    } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+  }
+
+  // 7) ช่องว่างท้ายตารางที่ 320 / 768 / 1023 / 1024 / 1400px: จอ < 1024 ตารางที่ล้นพ้นปุ่มลอย · ตารางที่ไม่ล้นและจอคอมไม่มีที่ว่างเพิ่ม
+  const goView = async (p, key) => {
+    if (!key) return; const nav = p.locator(`[data-bnav='${key}']`);
+    if (await nav.count() && await nav.first().isVisible()) await nav.first().click();
+    else await p.getByText(key === "monthly" ? /^(รายการเพิ่มรายเดือน|Monthly additions)$/ : /ติดตามของเข้า|Track incoming/).first().click();
+    await p.waitForTimeout(300);
+  };
+  for (const width of [320, 768, 1023, 1024, 1400]) for (const [role, key] of [["accounting", null], ["qs", null], ["qs", "monthly"], ["procurement", null], ["procurement", "tracking"]]) {
+    const vp = { name: `${width}px`, width, height: 800, isMobile: width < 768, hasTouch: width < 768 }, tag = `${width}px ${role}${key ? "/" + key : ""} ช่องว่างท้ายตาราง`;
+    const s = await openOr(tag, vp, "th", role, true); if (!s) continue;
+    try {
+      await goView(s.page, key);
+      const g = await s.page.evaluate(gutterProbe), m = await s.page.evaluate(measure);
+      ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`);
+      if (width < 1024) ok(`${tag}: ปุ่มลอยไม่บังคอลัมน์ขวาสุด`, g.fabL !== null && !g.hidden.length, g.hidden.slice(0, 3).join(" | ") || "ไม่เห็นปุ่มลอย");
+      ok(`${tag}: แถวรวมสีต่อถึงขอบ · ${width < 1024 ? "ตารางที่ไม่ล้น" : "จอคอม"}ไม่มีที่ว่างเพิ่ม`, !g.band.length && !g.extra.length, [...g.band, ...g.extra].slice(0, 3).join(" | "));
+      // ตารางเปลี่ยน (แถวขึ้น/หาย) ตอนปัดสุดขวาอยู่ ต้องไม่เด้งถอยซ้าย
+      if (width < 1024) { const jump = await s.page.evaluate(async () => {
+        const boxes = [...document.querySelectorAll(".hscroll, .mscroll, .fatscroll")].filter(b => b.querySelector(":scope > table") && b.scrollWidth > b.clientWidth + 1 && b.getBoundingClientRect().height);
+        const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))), bad = [];
+        for (const b of boxes) { b.scrollLeft = b.scrollWidth; const x = b.scrollLeft, n = document.createTextNode(""); b.querySelector("td, th").appendChild(n); await frames(); if (Math.abs(b.scrollLeft - x) > 1) bad.push(`${x} → ${b.scrollLeft}`); n.remove(); await frames(); }
+        return { n: boxes.length, bad }; });
+        ok(`${tag}: ปัดสุดขวาแล้วตารางเปลี่ยน ตำแหน่งไม่ถอย`, !jump.bad.length, `${jump.n} กล่อง · ${jump.bad.join(" | ")}`); }
+      if (width === 768 && role === "accounting") ok(`${tag}: มีตารางที่ไม่ล้นให้ตรวจ`, g.fit > 0, JSON.stringify(g));
+    } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
+    ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
+  }
+
+  // 8) หัวกลุ่มแท็บติดตาม (1.0.034): ตัวเลขครบทุกตัว จอแคบลงบรรทัดสอง · บรรทัดแรก ▼ รหัส ชื่อ ไม่บีบชื่อ · จอคอมบรรทัดเดียว ปุ่มสรุปรหัสติดชื่อ
+  const PO2 = { ...PO1, id: "P2", supplier: { name: "Bravo", poNumber: "TEST-2" }, items: [{ ...PO1.items[0], id: "i2", code: "511010", amount: "150000.25", store: "2500" }] };
+  const grpKV = () => ({ ...KV(), "tcs-po-p1": [PO1, PO2] });
+  for (const width of [320, 390, 768, 1400]) for (const lang of width === 768 ? ["th"] : ["th", "en"]) for (const mode of ["code", "po"]) {
+    const vp = { name: `${width}px`, width, height: 844, isMobile: width < 768, hasTouch: width < 768 }, tag = `${width}px ${lang} แท็บติดตาม หัวกลุ่มตาม ${mode === "code" ? "Acc. Code" : "PO"}`;
+    const s = await openOr(tag, vp, lang, "procurement", true, { __KV: grpKV() }); if (!s) continue; const p = s.page;
+    try {
+      await goView(p, "tracking");
+      if (mode === "po") { await p.locator("[data-tracking-tab] select:has(option[value='po'])").first().selectOption("po"); await p.waitForTimeout(250); }
+      const hs = await p.evaluate(grpProbe, mode), m = await p.evaluate(measure), info = JSON.stringify(hs).slice(0, 300);
+      ok(`${tag}: มีหัวกลุ่ม 2 กลุ่ม`, hs.length === 2, info);
+      ok(`${tag}: ทุกอย่างบนหัวอยู่ในกรอบ ไม่ถูกตัด`, hs.length && hs.every(h => !h.cut.length && h.sw <= 1), hs.map(h => h.cut.join(",")).join(" | "));
+      ok(`${tag}: หน้าไม่ล้นจอแนวนอน`, m.scrollW <= m.winW + 1, `กว้าง ${m.scrollW}px`);
+      if (lang === "en") ok(`${tag}: ไม่มีข้อความไทยหลุด`, !m.thai.length, m.thai.join(" | "));
+      if (mode === "code") {
+        ok(`${tag}: เห็นงบ, PO %, N PO ครบทุกกลุ่ม`, hs.every(h => h.pct && /฿/.test(h.text) && /\b1 PO\b/.test(h.text)), info);
+        ok(`${tag}: ชื่อรหัสอยู่แถวเดียวกับรหัส กว้าง ≥ min(ชื่อเต็ม, 120px) ไม่เกิน 2 บรรทัด`, hs.every(h => h.name && h.name.withCode && h.name.w >= Math.min(h.name.full, 120) - 1 && h.name.lines <= 2), JSON.stringify(hs.map(h => h.name)));
+        if (width === 1400) ok(`${tag}: จอคอมบรรทัดเดียว (≤ 56px) ปุ่มสรุปรหัสติดชื่อ`, hs.every(h => h.h <= 56 && h.name.btnSameRow && h.name.btnGap <= 12), JSON.stringify(hs.map(h => [h.h, h.name.btnGap])));
+      } else if (width === 1400) ok(`${tag}: จอคอมบรรทัดเดียว (≤ 48px)`, hs.every(h => h.h <= 48), JSON.stringify(hs.map(h => h.h)));
+      await p.evaluate(() => { document.querySelector("[data-tracking-tab]").scrollIntoView({ block: "start" }); window.scrollBy(0, -60); }); await p.waitForTimeout(150);
+      await p.screenshot({ path: path.join(SHOTS, `grp-${width}-${lang}-${mode}.png`) });
     } catch (e) { ok(`${tag}: เดินจนจบ`, false, e.message); }
     ok(`${tag}: ไม่มี error ในหน้า`, !s.errors.length, s.errors.join(" | ")); await s.close();
   }

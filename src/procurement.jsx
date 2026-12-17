@@ -1933,7 +1933,7 @@ function ProcurementTrackingTab({ poEntries, onEdit, onView, onAddNew, onlyIssue
             const inc = incomingStatus(p), pay = paymentStatus(p);
             return (
               <div key={p.id} style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,overflow:"hidden"}}>
-                <div onClick={()=>toggleGroup(p.id)}
+                <div data-grp-head="po" onClick={()=>toggleGroup(p.id)}
                   style={{padding:"12px 18px",background:"#f8fafc",borderBottom:isCollapsed?"none":`1px solid ${T.cardBorder}`,display:"flex",alignItems:"center",gap:10,cursor:"pointer",userSelect:"none",flexWrap:"wrap"}}>
                   <span style={{fontSize:12,color:T.textMuted,transform:isCollapsed?"rotate(-90deg)":"none",transition:"transform 0.15s",display:"inline-block",width:12}}>▼</span>
                   <span style={{color:T.blue,fontSize:13,fontVariantNumeric:"tabular-nums",fontWeight:650}}>{poNumbersLabel(p)}</span>
@@ -1967,20 +1967,24 @@ function ProcurementTrackingTab({ poEntries, onEdit, onView, onAddNew, onlyIssue
             const { budget: grpBudget, committed: grpCommitted, stock: grpStock, balance: grpToOrder } = codeBalance(code, { budget: trkBudget[code], poEntries });
             return (
               <div key={code} style={{background:T.card,border:`1px solid ${T.cardBorder}`,borderRadius:14,overflow:"hidden"}}>
-                <div onClick={()=>toggleGroup(code)}
-                  style={{padding:"12px 18px",background:"#f8fafc",borderBottom:isCollapsed?"none":`1px solid ${T.cardBorder}`,display:"flex",alignItems:"center",gap:10,cursor:"pointer",userSelect:"none"}}>
-                  <span style={{fontSize:12,color:T.textMuted,transform:isCollapsed?"rotate(-90deg)":"none",transition:"transform 0.15s",display:"inline-block",width:12}}>▼</span>
-                  <span style={{color:T.blue,fontSize:13,fontVariantNumeric:"tabular-nums",fontWeight:650}}>{codeText(code)}</span>
-                  <span style={{color:T.textPrimary,fontSize:13,fontWeight:600}}>{acc?.name || "—"}</span>
-                  {onOpenCode && <button type="button" data-open-code={code} onClick={e=>{ e.stopPropagation(); onOpenCode(code); }} title={t("ดูสรุปคำสั่งซื้อ / % ของ Tender / Stock ของรหัสนี้","See orders / % of Tender / Stock for this code")}
-                    className="btn-ghost" style={{padding:"3px 10px",fontSize:12,minHeight:28,display:"inline-flex",alignItems:"center",gap:5,color:T.blue,borderColor:T.blueMid,background:T.blueLight}}><Ico name="chart" size={13} />{t("สรุปรหัส","Summary")}</button>}
-                  <span style={{flex:1}}/>
-                  <span style={{fontSize:12,color:T.textMuted}}>{t("งบ","Budget")} <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>฿{fmt0(grpBudget)}</b></span>
-                  <span style={{fontSize:12,color:grpToOrder<0?T.red:T.textMuted,fontWeight:grpToOrder<0?650:400}}>{grpToOrder<0 ? t("เกินงบ","Over budget") : t("ต้องสั่งเพิ่ม","To order")} <b style={{color:grpToOrder<0?T.red:T.amber,fontVariantNumeric:"tabular-nums"}}>฿{fmt0(Math.abs(grpToOrder))}</b></span>
-                  {grpBudget > 0 && <span data-grp-pct style={{fontSize:12,color:T.textMuted}}>PO <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>{(grpCommitted/grpBudget*100).toFixed(1)}%</b>
-                    {grpStock > 0 && <> · Stock <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>{(grpStock/grpBudget*100).toFixed(1)}%</b></>}</span>}
-                  <span style={{color:T.textMuted,fontSize:12}}>{rows.length} PO</span>
-                  {lateCount>0 && <Badge text={`⚠️ ${lateCount} ${t("ล่าช้า","late")}`} clr={T.red} bg={T.redBg}/>}
+                <div data-grp-head="code" onClick={()=>toggleGroup(code)}
+                  style={{padding:"12px 18px",background:"#f8fafc",borderBottom:isCollapsed?"none":`1px solid ${T.cardBorder}`,display:"flex",alignItems:"center",flexWrap:"wrap",gap:"8px 10px",cursor:"pointer",userSelect:"none"}}>
+                  {/* จอแคบ: ตัวเลขทั้งชุดลงบรรทัดที่สอง (เดิมบรรทัดเดียวในการ์ด overflow:hidden เลขขวาถูกตัดทิ้ง) · ชื่อแคบกว่า 120px ให้ปุ่มสรุปรหัสลงใต้ชื่อแทน (screens.js "หัวกลุ่มเห็นครบ") */}
+                  <span style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"6px 10px",flex:"1 1 auto",minWidth:0}}>
+                    <span style={{fontSize:12,color:T.textMuted,transform:isCollapsed?"rotate(-90deg)":"none",transition:"transform 0.15s",display:"inline-block",width:12}}>▼</span>
+                    <span style={{flexShrink:0,color:T.blue,fontSize:13,fontVariantNumeric:"tabular-nums",fontWeight:650}}>{codeText(code)}</span>
+                    <span data-grp-name style={{flex:"1 1 120px",minWidth:0,maxWidth:"max-content",color:T.textPrimary,fontSize:13,fontWeight:600}}>{acc?.name || "—"}</span>
+                    {onOpenCode && <button type="button" data-open-code={code} onClick={e=>{ e.stopPropagation(); onOpenCode(code); }} title={t("ดูสรุปคำสั่งซื้อ / % ของ Tender / Stock ของรหัสนี้","See orders / % of Tender / Stock for this code")}
+                      className="btn-ghost" style={{flexShrink:0,whiteSpace:"nowrap",padding:"3px 10px",fontSize:12,minHeight:28,display:"inline-flex",alignItems:"center",gap:5,color:T.blue,borderColor:T.blueMid,background:T.blueLight}}><Ico name="chart" size={13} />{t("สรุปรหัส","Summary")}</button>}
+                  </span>
+                  <span data-grp-figs className="grp-figs" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"4px 12px",marginLeft:"auto",justifyContent:"flex-end"}}>
+                    <span style={{whiteSpace:"nowrap",fontSize:12,color:T.textMuted}}>{t("งบ","Budget")} <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>฿{fmt0(grpBudget)}</b></span>
+                    <span style={{whiteSpace:"nowrap",fontSize:12,color:grpToOrder<0?T.red:T.textMuted,fontWeight:grpToOrder<0?650:400}}>{grpToOrder<0 ? t("เกินงบ","Over budget") : t("ต้องสั่งเพิ่ม","To order")} <b style={{color:grpToOrder<0?T.red:T.amber,fontVariantNumeric:"tabular-nums"}}>฿{fmt0(Math.abs(grpToOrder))}</b></span>
+                    {grpBudget > 0 && <span data-grp-pct style={{whiteSpace:"nowrap",fontSize:12,color:T.textMuted}}>PO <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>{(grpCommitted/grpBudget*100).toFixed(1)}%</b>
+                      {grpStock > 0 && <> · Stock <b style={{color:T.textSecondary,fontVariantNumeric:"tabular-nums"}}>{(grpStock/grpBudget*100).toFixed(1)}%</b></>}</span>}
+                    <span style={{whiteSpace:"nowrap",color:T.textMuted,fontSize:12}}>{rows.length} PO</span>
+                    {lateCount>0 && <Badge text={`⚠️ ${lateCount} ${t("ล่าช้า","late")}`} clr={T.red} bg={T.redBg}/>}
+                  </span>
                 </div>
                 {!isCollapsed && (
                 <div className="hscroll"><table style={{width:"100%",minWidth:960,borderCollapse:"collapse",fontSize:13}}>
