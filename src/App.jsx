@@ -5,7 +5,7 @@ import { recordSeen, sdOrThrow, sgOrThrow, ssMerge, ssOrThrow, supabase } from "
 import { clearSession, getSession, setSession } from "./auth.js";
 import { BOTTOM, FAB_GAP, FAB_SIZE, GLOBAL_CSS, T, appBuild, buildFromHtml, UnsavedGuard, applyAccountList, fmt, inThai, leaveIfDirty, rollupAdditions, rollupTenders, setExtraRegistry, t, uiAlert, uiPrompt, useLang } from "./core.jsx";
 import { buildTSV, exportAccountingExcel, exportProcurementExcel, exportQSExcel } from "./excel.js";
-import { CalcFab, CalcStore, CalculatorPopup, DialogHost, ErrorBoundary, Ico, Loader, ScrollTopFab, TableTopButton, effRate } from "./ui.jsx";
+import { CalcFab, CalcStore, CalculatorPopup, DialogHost, ErrorBoundary, Ico, Loader, ScrollTopFab, TableTopButton, FabGutter, effRate } from "./ui.jsx";
 import { HomeScreen, LoginScreen, RoleSelect } from "./home.jsx";
 import { AdminPanel } from "./admin.jsx";
 import { QSView } from "./qs.jsx";
@@ -602,7 +602,7 @@ export default function App() {
         <div style={{position:"fixed",left:marquee.left,top:marquee.top,width:marquee.width,height:marquee.height,
           background:"rgba(37,99,235,0.06)",border:"none",zIndex:97,pointerEvents:"none"}}/>
       )}
-      {session && <><TableTopButton /><ScrollTopFab /><CalcFab /><CalculatorPopup selSum={selStats ? selStats.sum : null} /></>}
+      {session && <><FabGutter /><TableTopButton /><ScrollTopFab /><CalcFab /><CalculatorPopup selSum={selStats ? selStats.sum : null} /></>}
       {updateBanner}
       <DialogHost />
       {selStats && (

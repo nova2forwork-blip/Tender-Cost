@@ -169,6 +169,9 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     ok(n, shown === want && re.test(lbl) && lbl.includes(String(shown)), `แถว ${shown} · ป้าย "${lbl}"`); };
   const hiddenOf = async (page, tab) => +(((await page.locator(`[data-hide-empty='${tab}']`).innerText()).match(/ซ่อน (\d+)/) || [])[1] || 0);
   const key = async (page, loc, v) => { await loc.focus(); await page.waitForTimeout(80); await loc.fill(v); await loc.press("Tab"); await page.waitForTimeout(120); };   // ช่องเงินตั้งข้อความตอน focus: โฟกัสก่อนแล้วค่อยพิมพ์
+  // เลือกช่องแบบ Excel = กดที่ขอบบนเซลล์ (นอกตัวเลข) ค้าง 120ms แบบคนจริง · กดกลางตัวเลขคือแก้ข้อความ Delete ลบทีละตัว (cell.click() กด-ปล่อยติดกัน จึงหลุดบ้างไม่หลุดบ้าง)
+  const pressTop = async (page, td) => { await td.scrollIntoViewIfNeeded(); const b = await td.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 4); await page.waitForTimeout(80);
+    await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(120); };
   await run("QS แถวไม่หายตอนพิมพ์ (ราคาเดิม)", "qs", {}, async ({ page, kv, project }) => {
     await project(); await page.waitForTimeout(250); await page.locator("[data-hide-empty='baseline']").click(); await page.waitForTimeout(150);
     const rows = "tr[data-qs-row]", total = async () => (await page.locator("tfoot td").nth(1).innerText()).trim();
@@ -198,7 +201,7 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await countIs(page, "พ.ย. เปิดเฉพาะที่มีค่า: 4 แถว (ราคาเดิม 2 + 4,000 + ติดลบ -2,500)", rows, 4, /^รวม 4 รายการ$/);
     ok("ยอดติดลบ -2,500 ยังขึ้นแถว", await has("511017"));
     const edit = () => page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click().then(() => page.waitForTimeout(150));
-    await edit(); const cell = page.locator("tr[data-qsm-row='511020'] input").first(); await cell.click(); await page.keyboard.press("Delete"); await page.waitForTimeout(150);   // คลิก = เลือกช่องแบบ Excel แล้วกด Delete
+    await edit(); const cell = page.locator("tr[data-qsm-row='511020'] input").first(); await pressTop(page, cell.locator("xpath=ancestor::td[1]")); await page.keyboard.press("Delete"); await page.waitForTimeout(150);
     ok("เลือกช่อง 4,000 แล้วกด Delete: ช่องว่าง แถว 511020 ยังอยู่", await has("511020") && await cell.inputValue() === "", await cell.inputValue()); await countIs(page, "ลบจนว่าง: ป้ายยัง รวม 4 รายการ", rows, 4, /^รวม 4 รายการ$/);
     const neg = page.locator("tr[data-qsm-row='511025'] input").first();
     await page.locator("[data-hide-empty='monthly']").click(); await key(page, neg, "-1000"); await page.locator("[data-hide-empty='monthly']").click(); await page.waitForTimeout(150);
@@ -218,6 +221,47 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     ok("ต.ค.: แถว 511030 ไม่โผล่แม้เฟรมเดียวตอนสลับเดือน", await page.evaluate(() => window.__leak) === 0, `${await page.evaluate(() => window.__leak)} ครั้ง`);
     await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
     ok("กลับ พ.ย.: 511030 ไม่ขึ้น และไม่ถูกบันทึก", !(await has("511030")) && !("511030" in ((await kv("tcs-additions-p1"))["2026-11"] || {})), JSON.stringify((await kv("tcs-additions-p1"))["2026-11"]));
+  });
+  // คลิกขอบบนเซลล์ (1.0.034): เดิมแถบ B / I โผล่ตอนกดเซลล์ ตารางเลื่อนลง 30px ใต้เมาส์ที่กดค้าง → ลากคลุมแถวบน → Delete ลบ -2,500 ของ 511017 ไปด้วย
+  await run("QS คลิกขอบบนเซลล์ไม่ลากคลุมแถวบน", "qs", {}, async ({ page, kv, project }) => {
+    await page.evaluate(() => { window.__KV["tcs-additions-p1"] = { "2026-11": { $saved: true, "511017": -2500, "511020": 4000 } }; });
+    await project(); await page.getByText("รายการเพิ่มรายเดือน").click(); await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
+    const picked = async () => +(((await page.locator("span:visible", { hasText: /^(เลือก|Selected) \d+$/ }).first().innerText().catch(() => "")).match(/\d+/) || [0])[0]);
+    const top = () => page.evaluate(() => Math.round(document.querySelector("[data-qs-month-table]").getBoundingClientRect().top));
+    const val = (c) => page.locator(`tr[data-qsm-row='${c}'] input`).first().inputValue();
+    await page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click(); await page.waitForTimeout(250);
+    const idx = await page.locator("tr[data-qsm-row='511020'] input").first().locator("xpath=ancestor::td[1]").evaluate(td => td.cellIndex), td20 = page.locator(`tr[data-qsm-row='511020'] td:nth-child(${idx + 1})`);
+    const btns = () => page.evaluate(() => [...document.querySelectorAll("[data-fmt-bar] button, [data-sel-tools] button")].map(b => b.disabled));
+    const off = await btns(); ok(`แก้ไข ยังไม่เลือก: ปุ่มที่จองไว้ ${off.length} ปุ่มกดไม่ได้ (Tab ไม่เข้า)`, off.length >= 10 && off.every(Boolean), JSON.stringify(off));
+    await td20.scrollIntoViewIfNeeded(); const t0 = await top(); await pressTop(page, td20); const t1 = await top();
+    ok("แก้ไข: กดเซลล์แล้วตารางไม่เลื่อน (แถบเครื่องมือจองที่ไว้)", t1 === t0, `${t0} → ${t1}`);
+    ok("แก้ไข: กดค้างที่ขอบบน 511020 เลือก 1 ช่อง", await picked() === 1, await picked());
+    ok("เลือกแล้ว: ปุ่มกดได้ทุกปุ่ม", (await btns()).every(d => !d), JSON.stringify(await btns()));
+    await page.keyboard.press("Delete"); await page.waitForTimeout(150);
+    ok("Delete: ล้างแค่ 511020 · 511017 ยัง -2,500", await val("511020") === "" && await val("511017") === "-2,500", `${await val("511020")} / ${await val("511017")}`);
+    await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(400);
+    const nov = (await kv("tcs-additions-p1"))["2026-11"];
+    ok("บันทึก: 511017 = -2,500 ครบ · 511020 ว่าง", nov["511017"] == -2500 && !parseFloat(nov["511020"]), JSON.stringify(nov));
+    // โหมดดู: แถบ B / I ยังโผล่ตอนเลือก (ไม่จองที่) ตารางเลื่อนใต้เมาส์ได้ ต้องกันด้วย "นับลากเฉพาะเมาส์ขยับจริง"
+    await page.keyboard.press("Escape"); const td17 = page.locator(`tr[data-qsm-row='511017'] td:nth-child(${idx + 1})`); await td17.scrollIntoViewIfNeeded(); const v0 = await top();
+    await pressTop(page, td17); const v1 = await top();
+    ok("โหมดดู: กดค้างที่ขอบบน 511017 เลือก 1 ช่อง แม้แถบโผล่ดันตาราง", await picked() === 1, `เลือก ${await picked()} · ตาราง ${v0} → ${v1}`);
+    // ลากจริงยังเลือกได้ทั้งช่วง: 511017 → 511020 (เมาส์ขยับจริง)
+    await page.keyboard.press("Escape"); const rowsIdx = await page.evaluate(() => { const r = [...document.querySelectorAll("tr[data-qsm-row]")].map(t => t.dataset.qsmRow); return r.indexOf("511020") - r.indexOf("511017") + 1; });
+    const p17 = await td17.boundingBox(); await page.mouse.move(p17.x + p17.width / 2, p17.y + 4); await page.mouse.down(); await page.waitForTimeout(120);
+    const p20 = await td20.boundingBox(); await page.mouse.move(p20.x + p20.width / 2, p20.y + p20.height / 2, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(120);
+    ok(`ลากจาก 511017 ถึง 511020 เลือกครบ ${rowsIdx} ช่อง`, rowsIdx > 1 && await picked() === rowsIdx, `เลือก ${await picked()}`);
+    // ระหว่างลาก เมาส์นิ่งแต่หน้าขยับ (เช่นแถบตัดบรรทัด): ช่วงที่เลือกไม่เปลี่ยน · จำจุดล่าสุด ไม่ใช่แค่จุดกด
+    await page.keyboard.press("Escape"); const q17 = await td17.boundingBox(); await page.mouse.move(q17.x + q17.width / 2, q17.y + 4); await page.mouse.down(); await page.waitForTimeout(120);
+    const q20 = await td20.boundingBox(); await page.mouse.move(q20.x + q20.width / 2, q20.y + 6, { steps: 8 }); await page.waitForTimeout(120); const before = await picked();
+    await page.evaluate(() => { const t = document.querySelector("[data-qs-month-table]"), d = document.createElement("div"); d.id = "__shift"; d.style.height = "30px"; t.parentElement.before(d); });
+    await page.waitForTimeout(300); await page.mouse.up(); const after = await picked(); await page.evaluate(() => document.getElementById("__shift").remove()); await page.waitForTimeout(120);
+    ok("ลากค้างแล้วหน้าขยับใต้เมาส์ที่อยู่นิ่ง: ช่วงที่เลือกไม่เปลี่ยน", before === rowsIdx && after === before, `${before} → ${after}`);
+    // จอ 390: แถบ "เลือก N · คัดลอก · ล้าง" ตัดบรรทัดบนจอแคบ ต้องจองที่ไว้ด้วย
+    await page.keyboard.press("Escape"); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(250);
+    await page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click(); await page.waitForTimeout(250);
+    await td20.scrollIntoViewIfNeeded(); const m0 = await top(); await pressTop(page, td20); const m1 = await top();
+    ok("390px แก้ไข: กดเซลล์แล้วตารางไม่เลื่อน · เลือก 1 ช่อง", m1 === m0 && await picked() === 1, `${m0} → ${m1} · เลือก ${await picked()}`);
   });
   await browser.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e.stack); process.exit(2); });

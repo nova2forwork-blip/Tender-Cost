@@ -343,6 +343,50 @@ function ScrollTopFab() {
   );
 }
 
+// จอ < 1024px ปุ่มลอยมุมขวาล่างบังคอลัมน์ขวาสุด: ตารางที่ปัดซ้าย-ขวาได้เติมที่ว่าง FAB_SIZE + FAB_GAP (74px) ในช่องที่ชิดขอบขวาของทุกแถว
+// เติมในช่อง ไม่ใช่นอกตาราง สีแถว/เส้นแถวรวมจึงยาวถึงขอบ · ตารางที่ไม่ล้นไม่เติม (screens.js "ปุ่มลอยไม่บังคอลัมน์ขวาสุด")
+const FAB_GUTTER_MQ = "screen and (max-width: 1023.98px)", SCROLL_BOX = ".hscroll, .mscroll, .fatscroll";
+function FabGutter() {
+  useEffect(() => {
+    const mq = window.matchMedia(FAB_GUTTER_MQ), boxes = new Set(), pending = new Set(), seenTables = new WeakSet();
+    let raf = 0;
+    const apply = (box) => {
+      // ถอดที่ว่างแล้ววัด เบราว์เซอร์บีบ scrollLeft ลง: คืนตำแหน่งเดิม ไม่งั้นตารางที่ปัดสุดขวาเด้งถอย 74px ทุกครั้งที่แถวเปลี่ยน (screens.js "ตำแหน่งไม่ถอย")
+      const x = box.scrollLeft, y = box.scrollTop;
+      mark(box); box.scrollLeft = x; box.scrollTop = y;
+    };
+    const mark = (box) => {
+      box.querySelectorAll("[data-fab-edge]").forEach(c => c.removeAttribute("data-fab-edge"));
+      box.removeAttribute("data-fab-gutter");
+      const table = box.querySelector(":scope > table");
+      // วัดตอนยังไม่เติม ไม่งั้นช่องว่างที่เติมเองทำให้ดูเหมือนตารางล้นตลอด
+      if (!table || !box.isConnected || !mq.matches || box.scrollWidth <= box.clientWidth + 1) return;
+      const right = table.getBoundingClientRect().right;
+      const edge = [...table.rows].map(r => r.cells[r.cells.length - 1]).filter(c => c && Math.abs(c.getBoundingClientRect().right - right) < 2).map(c => [c, getComputedStyle(c).paddingRight]);
+      edge.forEach(([c, pad]) => { c.style.setProperty("--fab-pad", pad); c.setAttribute("data-fab-edge", ""); });
+      box.setAttribute("data-fab-gutter", "");
+    };
+    const queue = (box) => { if (box && box !== document.body) pending.add(box); if (!raf) raf = requestAnimationFrame(run); };   // body = แค่หาตารางใหม่
+    const ro = new ResizeObserver(es => es.forEach(e => queue(e.target.closest(SCROLL_BOX))));
+    function run() {
+      raf = 0;
+      document.querySelectorAll(SCROLL_BOX).forEach(box => {
+        if (!boxes.has(box)) { boxes.add(box); ro.observe(box); pending.add(box); }
+        const tb = box.querySelector(":scope > table"); if (tb && !seenTables.has(tb)) { seenTables.add(tb); ro.observe(tb); pending.add(box); }
+      });
+      boxes.forEach(b => { if (!b.isConnected) { boxes.delete(b); ro.unobserve(b); } });
+      const list = [...pending]; pending.clear(); list.forEach(apply);
+    }
+    const mo = new MutationObserver(recs => recs.forEach(r => queue((r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest(SCROLL_BOX) || document.body)));
+    mo.observe(document.body, { childList: true, subtree: true });
+    const onMq = () => boxes.forEach(queue);
+    mq.addEventListener("change", onMq);
+    queue(document.body);
+    return () => { mo.disconnect(); ro.disconnect(); mq.removeEventListener("change", onMq); if (raf) cancelAnimationFrame(raf); };
+  }, []);
+  return null;
+}
+
 // ปุ่ม "บนสุดของตาราง" — ลอยอยู่มุมขวาล่างของ "ตัวตาราง" ที่เลื่อนอยู่ในกล่องของตัวเอง (เช่นตารางรายเดือน)
 // โผล่เมื่อเลื่อนตารางลงไปแล้ว กดแล้วตารางกลับแถวแรก (หน้าเพจไม่ขยับ)
 function TableTopButton() {
@@ -1085,4 +1129,4 @@ function StatusPicker({ status, onChange, compact, disabled, disabledTitle }) {
   );
 }
 
-export { ErrorBoundary, Loader, SyncBadge, SearchInput, GroupFilter, ICON_PATHS, Ico, EMOJI_ICON, StatCard, usdLine, effRate, CurrencyControl, calcEval, fmtCalc, plainNum, CALC_MAX, prettyExpr, CalcStore, useCalcOpen, fabStyle, CalcFab, ScrollTopFab, TableTopButton, CalculatorPopup, LangToggle, PHONE_MQ, useIsPhone, useMedia, BottomNav, DialogHost, FormStep, fmtDateInput, DateInput, TopBar, UserMenu, DEPT_STYLE, Shell, evalMoney, fmtMoneyInput, MoneyInput, AccountPicker, StatusPicker };
+export { ErrorBoundary, Loader, SyncBadge, SearchInput, GroupFilter, ICON_PATHS, Ico, EMOJI_ICON, StatCard, usdLine, effRate, CurrencyControl, calcEval, fmtCalc, plainNum, CALC_MAX, prettyExpr, CalcStore, useCalcOpen, fabStyle, CalcFab, ScrollTopFab, TableTopButton, FabGutter, CalculatorPopup, LangToggle, PHONE_MQ, useIsPhone, useMedia, BottomNav, DialogHost, FormStep, fmtDateInput, DateInput, TopBar, UserMenu, DEPT_STYLE, Shell, evalMoney, fmtMoneyInput, MoneyInput, AccountPicker, StatusPicker };
