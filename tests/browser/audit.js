@@ -190,6 +190,8 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 
         if (b > 0) ok(`${code}: % ของ Tender`, near(po.pct, pct(O.committedOf(code)), 0.06) && near(stock.pct, pct(O.stockOf(code)), 0.06), [po.pct, stock.pct]);
         else ok(`${code}: ไม่มีงบ → ไม่แสดง %`, isNaN(po.pct) && isNaN(stock.pct), po.t);
         eq(`${code}: จำนวน PO`, await box.locator("[data-code-po]").count(), P.po.filter(p => p.items.some(it => it.code === code)).length, 0);
+        const rowSum = async (sel) => (await box.locator(sel).allInnerTexts()).reduce((s, x) => s + numOf(x.slice(x.indexOf("฿"))), 0);
+        ok(`${code}: แถวราย PO รวมยอดและ Stock = ทั้งรหัส`, near(await rowSum("[data-code-po-amt]"), O.committedOf(code), 0.05) && near(await rowSum("[data-code-po-stock]"), O.stockOf(code), 0.05), code);
         await page.keyboard.press("Escape"); await box.waitFor({ state: "detached" });
       }
       area = "Excel จัดซื้อ"; const shP = await sheets();

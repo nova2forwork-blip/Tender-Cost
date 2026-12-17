@@ -1,10 +1,1 @@
-{
-  "src/procurement.jsx": {
-    "tc/balance-in-core": {
-      "count": 1
-    },
-    "tc/stock-in-core": {
-      "count": 4
-    }
-  }
-}
+{}

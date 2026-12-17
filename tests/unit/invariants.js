@@ -109,11 +109,35 @@ for (let n = 0; n < 1500; n++) {
     const got = A.codeBalance(c, { budget: comb[c], poEntries: po, plans }), b = num(comb[c]);
     const stock = sum(po, p => sum(A.poItems(p).filter(it => it.code === c), it => num(it.store))), iss = usedBy(c, po), pl = usedBy(c, plans);
     rule("codeBalance: Balance Cost = งบ − Stock − PO · Pending PO = Balance Cost − แผน", !off(got.budget, b) && !off(got.stock, stock) && !off(got.committed, iss) && !off(got.planned, pl) && !off(got.variance, b - iss) && !off(got.balance, b - stock - iss) && !off(got.pending, b - stock - iss - pl), { c, got });
+    const fl = [{ code: c, amount: String(money()), store: String(chance(0.5) ? money() : ""), takeoff: String(money()) }, { code: "x" + c, amount: "777", store: "55" }], fa = num(fl[0].amount), fs = num(fl[0].store);
+    const fp = A.formBalance({ budget: comb[c], code: c, otherPOs: po, formLines: fl }), fpl = A.formBalance({ budget: comb[c], code: c, otherPOs: po, formLines: fl, isPlan: true });
+    rule("ฟอร์ม PO รายรหัส: งบ − Stock (รวมใบนี้) − PO อื่น − ใบนี้", !off(fp.stock, stock + fs) && !off(fp.other, iss) && !off(fp.mine, fa) && !off(fp.balance, b - stock - fs - iss - fa), { c, fp });
+    rule("ฟอร์มแผนรายรหัส: ไม่หัก Stock ของแผนเอง = Pending PO หลังบันทึก", !off(fpl.stock, stock) && !off(fpl.balance, b - stock - iss - fa) && !off(fpl.balance, A.codeBalance(c, { budget: comb[c], poEntries: po, plans: [{ supplier: {}, items: fl.map(it => ({ ...it, rounds: [] })) }] }).pending), { c, fpl });
+    const net = A.netToOrder(fl[0], { otherPOs: po, otherPlans: plans });
+    rule("ต้องสั่งสุทธิ = Take off − Stock บรรทัดนี้ − Stock/PO อื่น − แผนอื่น (ปัดสตางค์)", !off(net, num(fl[0].takeoff) - fs - stock - iss - pl) && r2(net) === net, { c, net });
   });
   const pb = A.projectBalance(sm.budget, po), st = sum(po, p => sum(A.poItems(p), it => num(it.store))), form = [{ amount: "1000.10", store: "200.20" }];
   rule("งบคงเหลือทั้งโครงการ (การ์ดจัดซื้อ) = งบ − Stock − PO", !off(pb.budget, sm.budget) && !off(pb.stock, st) && !off(pb.committed, committed) && !off(pb.balance, sm.budget - st - committed), { pb, st, committed });
   rule("ฟอร์ม PO ทั้งโครงการ: หักยอดและ Stock ของใบที่กำลังกรอก", !off(A.projectBalance(sm.budget, po, form).balance, pb.balance - 1200.3), {});
+  const pf = A.formBalance({ budget: sm.budget, otherPOs: po, formLines: form }), pfl = A.formBalance({ budget: sm.budget, otherPOs: po, formLines: form, isPlan: true });
+  rule("ฟอร์มทั้งโครงการ: PO หัก Stock ของใบนี้ · แผนไม่หัก", !off(pf.balance, pb.balance - 1200.3) && !off(pfl.balance, pb.balance - 1000.1) && !off(pfl.stock, pb.stock) && !off(pf.other, pb.committed), { pf, pfl });
 }
+// ตัวอย่างใน brief 1.0.032 (เจ้าของเลือกแบบ 1 วันที่ 2026-12-17): งบ 100,000 · PO A 40,000 Stock 5,000 · ใบที่กรอก 20,000 Stock 3,000
+{ const A1 = { id: "A", supplier: { name: "A" }, items: [{ id: "a", code: "511010", amount: "40000", store: "5000", rounds: [] }] }, me = [{ code: "511010", amount: "20000", store: "3000" }];
+  const asPO = A.formBalance({ budget: 100000, code: "511010", otherPOs: [A1], formLines: me }), asPlan = A.formBalance({ budget: 100000, code: "511010", otherPOs: [A1], formLines: me, isPlan: true });
+  rule("brief: ฟอร์ม PO 32,000 · ฟอร์มแผน 35,000", asPO.balance === 32000 && asPO.stock === 8000 && asPlan.balance === 35000 && asPlan.stock === 5000 && asPlan.mine === 20000 && asPlan.other === 40000, { asPO, asPlan });
+  // แก้ PO A เอง: ฟอร์มมีบรรทัดของ A อยู่แล้ว otherPOs ต้องไม่มี A → Stock/ยอดของ A นับครั้งเดียว = Balance Cost เดิม 55,000
+  const editA = A.formBalance({ budget: 100000, code: "511010", otherPOs: [], formLines: A1.items });
+  rule("แก้ PO เดิม: Stock และยอดของใบนั้นไม่ถูกหักซ้ำ", editA.balance === 55000 && editA.stock === 5000 && editA.other === 0 && editA.mine === 40000 && editA.balance === A.codeBalance("511010", { budget: 100000, poEntries: [A1] }).balance, editA);
+  // เส้นแบ่ง: เศษทศนิยมรวมแล้ว 0 พอดีต้องเป็น 0 (ไม่ใช่ −0.00000000000011 ที่จอขึ้น "เกินงบ ฿0.00") · เกินจริง 0.01 ยังติดลบ
+  const P = (amount, store) => ({ id: "B", supplier: { name: "B" }, items: [{ id: "b", code: "511010", amount, store, rounds: [] }] }), zero = [{ code: "511010", amount: "900.20", store: "" }];
+  const z = A.formBalance({ budget: 1000.30, code: "511010", otherPOs: [P("0", "100.10")], formLines: zero }), o = A.formBalance({ budget: 1000.30, code: "511010", otherPOs: [P("0", "100.10")], formLines: [{ ...zero[0], amount: "900.21" }] });
+  rule("เส้นแบ่ง: พอดีงบ = 0 ไม่ติดลบ · เกิน 0.01 = −0.01", Object.is(z.balance, 0) && o.balance === -0.01, { z, o });
+  const nz = A.netToOrder({ code: "511010", takeoff: "1000.30", store: "100.10" }, { otherPOs: [P("900.20", "")] }), no = A.netToOrder({ code: "511010", takeoff: "1000.30", store: "100.11" }, { otherPOs: [P("900.20", "")] });
+  rule("เส้นแบ่ง ต้องสั่งสุทธิ: พอดี = 0 · เกิน 0.01 = −0.01", Object.is(nz, 0) && no === -0.01, { nz, no });
+  const blank = { id: "C", supplier: { name: "C" }, items: [{ id: "c", code: "", amount: "300", store: "500", rounds: [] }] }, nb = A.netToOrder({ code: "", takeoff: "1000", store: "100" }, { otherPOs: [blank] });
+  rule("netToOrder ไม่มีรหัส: หักเฉพาะ Stock บรรทัดนี้ (ไม่หักบรรทัดรหัสว่างของ PO อื่น)", nb === 900, nb);
+  rule("formBalance รหัสที่ฟอร์มไม่มีบรรทัด = ของ PO อื่นล้วน", A.formBalance({ budget: 100, code: "511010", otherPOs: [blank], formLines: [] }).balance === 100, {}); }
 const fx = { id: "FX", date: dayOff(-120), status: "PO Issued", paymentType: "credit", creditDays: 60, supplier: { name: "Fx", poNumber: "FX-1" }, history: [],
   items: [{ id: "i1", code: "511045", amount: "1000", rounds: [{ id: "r1", planDate: dayOff(-100), actualDate: dayOff(-90), actualAmount: "300" }, { id: "r2", planDate: "", actualDate: dayOff(-10), actualAmount: "200" }] }] };
 const got = A.poPayLines(fx).map(l => [l.amount, l.status, !!l.short, l.received].join()).join("|");

@@ -57,6 +57,55 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
     same("แก้ PO เดิม: ไม่นับยอดและ Stock ของตัวเองซ้ำ", await rows(), { budget: 320444.33, stock: 5000, other: 0, this: 60000, remain: 255444.33 });
   });
+  // ฟอร์ม PO/แผนรายรหัส (เจ้าของเลือก 2026-12-17): งบ 100,000 · PO เดิม 40,000 Stock 5,000 · ใบที่กรอก 20,000 Stock 3,000
+  // PO หัก Stock ของใบนี้ → 32,000 · แผนไม่หัก (Stock นับจาก PO เท่านั้น) → 35,000 = Pending PO หลังบันทึก · แก้ PO เดิม → 55,000 ไม่หักซ้ำ
+  const formRun = (title, kvSet, fn) => run(title, "procurement", {}, async (ctx) => {
+    await ctx.page.evaluate(([c, v]) => { window.__KV["tcs-tenders-p1"][c] = 0; window.__KV["tcs-additions-p1"] = { "2026-09": { $saved: true, [c]: v.budget } };
+      Object.assign(window.__KV["tcs-po-p1"][0].items[0], { amount: v.amount, store: v.store, pct: "", rounds: [{ id: "r1", planDate: "", planAmount: v.amount, actualDate: "", actualAmount: "" }] });
+      if (v.plan) window.__KV["tcs-inplan-p1"] = [{ id: "PL1", isPlan: true, date: "2026-10-01", status: "PO Issued", supplier: { name: "Beta", poNumber: "" }, paymentType: "credit", creditDays: 30, history: [],
+        items: [{ id: "j1", code: c, amount: "20000", store: "3000", pct: "", rounds: [{ id: "q1", planDate: "2026-10-01", planAmount: "20000", actualDate: "", actualAmount: "" }] }] }]; }, [CODE, kvSet]);
+    await ctx.project(); await ctx.page.waitForTimeout(300);
+    const { page } = ctx, f = (label) => page.locator("label", { hasText: label }).locator("input").first();
+    const codeRow = async (id) => (await page.locator(`[data-sum="code"] [data-sum-row=${id}]`).innerText()).replace(/\s+/g, " ").trim();
+    const open = async () => { await page.locator("button", { hasText: /\+ ?เพิ่ม PO/ }).first().click();
+      await page.locator("button", { hasText: "เลือก Account Code" }).first().click(); await page.keyboard.type(CODE); await page.keyboard.press("Enter"); await page.waitForTimeout(200); };
+    const fill = async (label, v) => { await f(label).fill(v); await page.keyboard.press("Tab"); await page.waitForTimeout(120); };
+    await fn({ ...ctx, codeRow, open, fill, f });
+  });
+  await formRun("สรุปรายรหัส: ฟอร์ม PO หัก Stock ใบนี้ · ฟอร์มแผนไม่หัก", { budget: 100000, amount: "40000", store: "5000" }, async ({ page, codeRow, open, fill }) => {
+    await open(); await fill("มีใน store", "3000"); await fill("มูลค่า PO นี้", "20000");
+    ok("ฟอร์ม PO: Stock 8,000 · คงเหลือ 32,000", /8,000\.00/.test(await codeRow("stock")) && /คงเหลือหลังใบนี้ 32,000\.00/.test(await codeRow("remain")), `${await codeRow("stock")} | ${await codeRow("remain")}`);
+    await page.locator("button", { hasText: /^แผนของเข้า$/ }).first().click(); await page.waitForTimeout(150);
+    ok("ฟอร์มแผน: Stock 5,000 · คงเหลือ 35,000", /5,000\.00/.test(await codeRow("stock")) && /คงเหลือหลังใบนี้ 35,000\.00/.test(await codeRow("remain")), `${await codeRow("stock")} | ${await codeRow("remain")}`);
+    const proj = (await page.locator('[data-sum="project"] [data-sum-row=remain]').innerText()).replace(/\s+/g, " ");
+    ok("ฟอร์มแผน ทั้งโครงการ: ไม่หัก Stock ของแผน (114,444.33 + 100,000 − 5,000 − 40,000 − 20,000)", /149,444\.33/.test(proj), proj);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    for (let i = 0; i < 2 && await page.locator("[data-ui-dialog]").count(); i++) { await page.locator("[data-ui-dialog] [data-ui-ok]").click(); await page.waitForTimeout(200); }
+    await page.locator("tr.po-row", { hasText: "TEST-1" }).first().locator("button[aria-label='แก้ไข']").click(); await page.waitForTimeout(300);
+    ok("แก้ PO เดิม: Stock 5,000 · PO อื่น 0 · คงเหลือ 55,000 (ไม่หักซ้ำ)", /5,000\.00/.test(await codeRow("stock")) && /0\.00$/.test(await codeRow("other")) && /คงเหลือหลังใบนี้ 55,000\.00/.test(await codeRow("remain")), `${await codeRow("stock")} | ${await codeRow("other")} | ${await codeRow("remain")}`);
+    await fill("Take off", "50000"); const net = await page.locator("[data-net]").first().inputValue();
+    ok("แก้ PO เดิม: ต้องสั่งสุทธิ = Take off 50,000 − Stock บรรทัดนี้ 5,000 (ไม่หัก Stock/ยอดของใบตัวเองซ้ำ)", net === "45,000", net);
+  });
+  // แผนเดิม 20,000 Stock 3,000 → กด "ทำเป็น PO จริง": จะเป็น PO จึงหัก Stock ของตัวเอง (32,000) · สลับกลับเป็นแผน → 35,000 (โหมดตามสวิตช์ ไม่ใช่ตามที่มา)
+  await formRun("แปลงแผนเป็น PO: หัก Stock ของใบนี้", { budget: 100000, amount: "40000", store: "5000", plan: true }, async ({ page, codeRow }) => {
+    await page.locator("button", { hasText: /^แผนของเข้า$/ }).first().click(); await page.waitForTimeout(300);
+    await page.locator("button", { hasText: "ทำเป็น PO จริง" }).first().click(); await page.waitForTimeout(300);
+    ok("แปลงแผน → PO: Stock 8,000 · คงเหลือ 32,000", /8,000\.00/.test(await codeRow("stock")) && /คงเหลือหลังใบนี้ 32,000\.00/.test(await codeRow("remain")), `${await codeRow("stock")} | ${await codeRow("remain")}`);
+    await page.locator("button", { hasText: /^แผนของเข้า$/ }).last().click(); await page.waitForTimeout(150);
+    ok("แก้แผนเดิม: คงเหลือ 35,000 (แผนไม่ถูกนับซ้ำใน PO อื่น)", /5,000\.00/.test(await codeRow("stock")) && /− 40,000\.00/.test(await codeRow("other")) && /คงเหลือหลังใบนี้ 35,000\.00/.test(await codeRow("remain")), `${await codeRow("stock")} | ${await codeRow("other")} | ${await codeRow("remain")}`);
+  });
+  // เส้นแบ่ง: 1,000.30 − 100.10 − 900.20 ใน JS = −0.00000000000011 → ต้องขึ้น 0.00 ไม่แดง · เกินจริง 0.01 ยังแดง
+  await formRun("สรุปรายรหัส + ต้องสั่งสุทธิ: เส้นแบ่ง 0 / −0.01", { budget: 1000.30, amount: "900.20", store: "" }, async ({ page, codeRow, open, fill, f }) => {
+    await open(); await fill("Take off", "1000.30"); await fill("มีใน store", "100.10");
+    const net = page.locator("[data-net]").first(), netLbl = async () => (await page.locator("label", { has: net }).innerText()).replace(/\s+/g, " ");
+    const red = async (loc) => (await loc.evaluate(e => getComputedStyle(e).color)) === "rgb(239, 68, 68)";
+    const remain = page.locator('[data-sum="code"] [data-sum-row=remain]');
+    ok("พอดีงบ: คงเหลือ 0.00 ไม่ขึ้นเกินงบ ไม่แดง", /คงเหลือหลังใบนี้ 0\.00/.test(await codeRow("remain")) && !(await red(remain)), await codeRow("remain"));
+    ok("ต้องสั่งสุทธิพอดี: 0 ไม่มี (เกิน) ไม่มี -0 (ช่องนี้แสดงแบบช่องกรอก ไม่เติม .00)", await net.inputValue() === "0" && !/เกิน/.test(await netLbl()) && !(await red(net)), `${await net.inputValue()} | ${await netLbl()}`);
+    await fill("มีใน store", "100.11");
+    ok("เกินจริง 0.01: ขึ้นเกินงบ 0.01 สีแดง", /เกินงบ 0\.01/.test(await codeRow("remain")) && await red(remain), await codeRow("remain"));
+    ok("ต้องสั่งสุทธิเกิน 0.01: -0.01 (เกิน) สีแดง", await net.inputValue() === "-0.01" && /\(เกิน\)/.test(await netLbl()) && await red(net), `${await net.inputValue()} | ${await netLbl()}`);
+  });
   // ยอดสั่งปัดสตางค์แล้วเป็น 0 (0.004 จากข้อมูลเก่า — ช่องกรอกปัดให้อยู่แล้ว) ต้องบันทึกไม่ได้เหมือน 0
   // ไม่งั้นเงินในงวดไม่มีที่นับใน Issue PO / แผนจ่าย
   await run("ยอดสั่งปัดแล้วเป็น 0", "procurement", {}, async ({ page, kv, project }) => {

@@ -1,6 +1,6 @@
 // กติกาของ repo: เลขเวอร์ชัน · ห้ามมีข้อมูลจริงหรือคีย์ลับ (repo นี้เป็น public) · หนี้สูตรซ้ำห้ามเพิ่ม
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process"), { ROOT } = require("../build.js");
-const MAX_DUPLICATE_FORMULAS = 5;   // ลดได้อย่างเดียว: รวมสูตรเข้า codeBalance แล้วลดเลขนี้ตาม
+const MAX_DUPLICATE_FORMULAS = 0;   // ปิดหนี้ครบแล้ว (1.0.032) — สูตรใหม่ต้องอยู่ใน core ไม่เพิ่มข้อยกเว้น
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8"), problems = []; let checks = 0;
 const rule = (good, msg) => { checks++; if (!good) problems.push(msg); };
 const git = (...a) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return null; } };
