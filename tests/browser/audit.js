@@ -296,7 +296,7 @@ const near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol, kfmt = (v) => v === 
         ok("เรียงตามส่วนต่าง: น้อยไปมาก", vals.every((v, i) => i === 0 || vals[i - 1] <= v + 1e-9), sv.slice(0, 6)); }
       await page.locator(".seg-tab", { hasText: "ตารางรวมเดือน" }).click(); await page.waitForTimeout(300);
       const mf = (await page.locator("tfoot").last().locator("td").allInnerTexts()).map(t => { const m = t.replace(/ /g, " ").split("\n")[0].match(/\(?-?[\d,]+\.\d\d\)?/); return m ? toNum(m[0]) : 0; });
-      const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[1], mf[2], mf[3], mf[4], mf[mf.length - 1]];
+      const withMonth = r2(O.lines.filter(l => l.month).reduce((a, l) => a + l.amount, 0)), balPO = r2(O.budgetTotal - O.stockTotal - O.committed), exp = [O.budgetTotal, O.stockTotal, O.committed, balPO, withMonth], got = [mf[2], mf[3], mf[4], mf[5], mf[mf.length - 1]];   // 1.0.035 แถว TOTAL แยกเป็น TOTAL + ช่องชื่อ ตรงคอลัมน์กับแถวตัวเลข
       if (O.rows.length) ok("ตารางรวมเดือน TOTAL: Tender · Stock · Issue PO · Balance PO · รวมจ่าย", got.every((v, i) => near(v, exp[i])), { got, exp });
       else ok("ตารางรวมเดือน ไม่มีแถว: ขึ้น \"ยังไม่มีข้อมูล\" ไม่มีท้ายตาราง", await page.getByText("— ยังไม่มีข้อมูล —").count() > 0, mf);
       sameSet("จอบัญชี ตารางรวมเดือน: รหัสที่ขึ้นแถว", await page.locator("tr[data-mx-row]").evaluateAll(t => t.map(r => r.dataset.mxRow)), O.rows.map(r => r.code));
