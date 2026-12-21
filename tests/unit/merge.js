@@ -57,5 +57,7 @@ const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), JSON.stri
   ok("ไม่มีอะไรต้องรวม → ไม่เรียก normalize", called === 0);
   put("tcs-y", { a: 1, b: 5 }); const y = await ssMerge("tcs-y", { a: 1 }, { a: 2 }, { normalize: v => ({ ...v, total: v.a + v.b }) });
   ok("รวมแล้ว → คิดยอดแม่ใหม่", y.total === 7 && JSON.parse(DB.rows["tcs-y"].value).total === 7);
+  let seen = null; put("tcs-z", { a: 1, b: 5 }); await ssMerge("tcs-z", { a: 1 }, { a: 2 }, { normalize: (v, server) => { seen = server; return v; } });
+  eq("normalize ได้ค่าบนเซิร์ฟเวอร์ก่อนรวม (rollupAdditions ใช้ตอนอีกเครื่องลบคอลัมน์หมด)", seen, { a: 1, b: 5 });
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e.stack); process.exit(2); });

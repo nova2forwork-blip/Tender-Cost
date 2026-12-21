@@ -190,9 +190,11 @@ async function migrateAccountCodes(renameMap) {
 // APP_VERSION = เลขที่ส่งมอบ (เปลี่ยนทุกครั้งที่ปล่อยไฟล์ชุดใหม่)
 // build       = รหัสไฟล์ JS ที่ Vite สร้าง (index-XXXX.js) — ต่างกันทุกครั้งที่ deploy จึงใช้เทียบว่า "ทุกคนเปิดตัวเดียวกันไหม"
 // commit      = commit ของ Git จาก Vercel (มีเมื่อเปิด "Automatically expose System Environment Variables")
-const APP_VERSION = "1.0.035";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
+const APP_VERSION = "1.0.036";   // รูปแบบ 1.0.xxx — เพิ่มทีละ 1 ทุกครั้งที่ส่งไฟล์ชุดใหม่ (ใส่รายการใน APP_CHANGELOG ด้วย)
 // ประวัติการอัปเดต (ใหม่สุดอยู่บน) — แสดงในเมนูผู้ใช้ → "ประวัติการอัปเดต"
 const APP_CHANGELOG = [
+  { v: "1.0.036", date: "2026-12-21", th: ["QS รายเดือน: ลบคอลัมน์สุดท้ายของเดือนแล้ว ค่าในคอลัมน์ที่ลบหายไปจากยอดเหมือนลบคอลัมน์อื่น เหลือเฉพาะยอดในช่อง \"อื่น ๆ\" (เดิมยอดรวมก่อนลบกลับมาเต็มจำนวน แล้วถูกบันทึกเข้างบของทุกฝ่าย) · ลบคอลัมน์หมดแล้วเพิ่มคอลัมน์ใหม่ ยอดเก่าไม่กลับมาและยอด \"อื่น ๆ\" ไม่ถูกนับสองครั้ง · กล่องยืนยันการลบบอกยอดที่จะถูกหัก และเตือนเมื่อเป็นคอลัมน์สุดท้ายหรือคอลัมน์ \"รายการหลัก\"", "QS รายเดือน บันทึกพร้อมกัน 2 เครื่อง: ถ้าอีกเครื่องลบคอลัมน์ของเดือนจนหมดก่อน ยอดเดือนยึดช่องเดียวของเครื่องนั้น ค่าคอลัมน์ที่ไม่มีแล้วไม่ย้อนกลับมาเป็นยอด"],
+    en: ["QS Monthly: deleting a month's last column now removes its values like any other column, keeping only the \"Other\" amount (the old total used to come back in full and was saved into every department's budget) · deleting all columns then adding a new one no longer brings the old total back or counts \"Other\" twice · the delete prompt shows the amount being removed and warns for the last column or the \"Main item\" column", "QS Monthly, two devices saving at once: if the other device deleted all of a month's columns first, the month keeps that device's single amount and values of the removed columns no longer come back as a total"] },
   { v: "1.0.035", date: "2026-12-17", th: ["บัญชี \"ตารางรวมเดือน\" บนมือถือ (จอแคบกว่า 768px): ตรึงแค่ Acc. Code — Acc. Name เลื่อนไปกับตัวเลข เลื่อนขวาแล้วเห็น Tender Cost, Stock, Issue PO, Balance PO และเดือนต่าง ๆ ได้ (เดิมตรึง 2 ช่องกินจอ เหลือที่ให้ตัวเลขแค่ขอบ) · แถว TOTAL แยกเป็น 2 ช่องตามคอลัมน์ · จอคอม/แท็บเล็ตเหมือนเดิม"],
     en: ["Accounting \"Monthly matrix\" on phones (narrower than 768px): only Acc. Code stays pinned — Acc. Name scrolls with the figures, so Tender Cost, Stock, Issue PO, Balance PO and the months are readable when you scroll right (the 2 pinned columns used to fill the screen) · the TOTAL row is split to match the columns · desktop/tablet unchanged"] },
   { v: "1.0.034", date: "2026-12-17", th: ["จอ < 1024px ตารางที่ปัดซ้าย-ขวาได้ (บัญชี, QS ราคาเดิม/รายเดือน, จัดซื้อ) มีที่ว่างท้ายตาราง 74px ปัดสุดขวาแล้วคอลัมน์สุดท้ายและยอดรวมไม่ถูกปุ่มลอย ↑ / เครื่องคิดเลขบัง · ตารางที่ไม่ล้นไม่เปลี่ยน", "แท็บติดตาม หัวกลุ่ม \"ตาม Acc. Code\": จอแคบตัวเลข (งบ, ต้องสั่งเพิ่ม/เกินงบ, PO %, Stock %, N PO, ล่าช้า) ลงบรรทัดที่สองครบทุกตัว (เดิมบรรทัดเดียว ตัวเลขขวาถูกตัดหาย) · จอคอมบรรทัดเดียวเท่าเดิม", "QS รายการเพิ่มรายเดือน โหมดแก้ไข: แถบจัดรูปแบบ (B / I / สี) และปุ่ม คัดลอก/ล้างที่เลือก จองที่ไว้ตลอด (จางจนกว่าจะเลือก) ตารางไม่เลื่อนลงตอนกดเซลล์ · การลากคลุมนับเฉพาะเมื่อเมาส์ขยับจริง — เดิมกดที่ขอบบนเซลล์แล้วตารางเลื่อนลง 30px ใต้เมาส์ เลือกแถวบนติดไปด้วย กด Delete แล้วตัวเลขแถวบนหายด้วย"],
@@ -1089,7 +1091,8 @@ const rollupTenders = (tn, extra = []) => {
 };
 // ref = ค่าที่เครื่องนี้กำลังเขียน (ข้อมูลครบชุด) ใช้หายอดที่ไม่อยู่ในคอลัมน์ใด (ล็อก แก้บนจอไม่ได้ จึงเท่ากันทุกเครื่อง)
 // เพราะค่าหลังรวมสองเครื่องมีคอลัมน์ปนกัน คิดส่วนนี้จากตัวมันเองไม่ได้ — ไม่ส่ง ref = ข้อมูลชุดเดียว ยอดคงเดิม
-const rollupAdditions = (ad, extra = [], ref = ad) => {
+// server = ค่าบนเซิร์ฟเวอร์ก่อนรวม: อีกเครื่องลบคอลัมน์ของเดือนจนหมด ค่าคอลัมน์ของเราไม่มีที่อยู่ จึงยึดช่องเดียวของเครื่องนั้น
+const rollupAdditions = (ad, extra = [], ref = ad, server = null) => {
   if (!ad || typeof ad !== "object" || Array.isArray(ad)) return ad;
   const colsOfRef = (m) => Array.isArray(ref?.[m]?.$columns) ? ref[m].$columns : Array.isArray(ref?.$columns) ? ref.$columns : [];
   const out = { ...ad };
@@ -1103,6 +1106,10 @@ const rollupAdditions = (ad, extra = [], ref = ad) => {
       let v;
       if (kids.length) v = kids.reduce((s, k) => s + (parseFloat(mo[k.code]) || 0), 0);
       else if (cols.length && cols.some(c => `${code}:${c.id}` in mo)) v = monthColsTotal(monthRowBreakdown(ref, m, code, colsOfRef(m)).other, mo, code, cols);
+      else if (!cols.length && server && colsOfRef(m).length) {
+        colsOfRef(m).forEach(c => { delete mo[`${code}:${c.id}`]; });
+        v = parseFloat(server[m]?.[code]) || 0;
+      }
       else return;
       if (v) mo[code] = v; else delete mo[code];
     });

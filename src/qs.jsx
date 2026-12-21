@@ -1041,9 +1041,10 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
     const nextDraft = { ...draftAdd };
     if (columns.length === 0) {
       const seedCol = { id: "legacy", name: t("รายการหลัก","Main item") };
+      // ยอด "อื่น ๆ" ถูกบวกแยกอยู่แล้ว จึงพับเข้า "รายการหลัก" เฉพาะส่วนที่เกิน (เดิมลบคอลัมน์หมดแล้วเพิ่มใหม่ 50,000.10 ถูกนับสองครั้ง)
       allRows.forEach(r => {
-        const v = nextDraft[r.code];
-        if (v !== undefined && v !== "" && parseFloat(v)) nextDraft[`${r.code}:legacy`] = v;
+        const v = roundCents((parseFloat(nextDraft[r.code]) || 0) - lockedOther(r.code, month));
+        if (v) nextDraft[`${r.code}:legacy`] = v; else delete nextDraft[`${r.code}:legacy`];
       });
       nextDraft.$columns = [seedCol, newCol];
     } else {
@@ -1059,11 +1060,23 @@ function QSMonthlyTab({ tenderCosts, additions, saveAdditions, extraItems, onAdd
   // ถ้ากด "ยกเลิก" คอลัมน์และค่าที่กรอกไว้จะกลับคืนมา (ไม่โดนลบ) และคอลัมน์ที่ลบ
   // ไปแล้วจะไม่ถูกนำไปคิดยอด (เพราะยอด roll-up ตอนบันทึกจะไม่รวมคอลัมน์นั้น)
   const handleRemoveColumn = async (colId) => {
-    if (!(await uiConfirm(t("ลบคอลัมน์นี้เฉพาะเดือนนี้?\n\n• จะมีผลจริงเมื่อกด \"บันทึก\"\n• กด \"ยกเลิก\" เพื่อคืนคอลัมน์และค่าที่กรอกไว้","Delete this column for this month only?\n\n• Takes effect when you press \"Save\"\n• Press \"Cancel\" to restore the column and entered values"), { danger: true, okLabel: t("ลบคอลัมน์","Delete column") }))) return;
-    const nextCols = columns.filter(c => c.id !== colId);
+    const col = columns.find(c => c.id === colId), nextCols = columns.filter(c => c.id !== colId);
+    const leaf = allRows.filter(r => !kidsAsOf(r.code, month).length);
+    const inCol = leaf.map(r => parseFloat(draftAdd[`${r.code}:${colId}`]) || 0).filter(v => v);
+    const sum = fmt(roundCents(inCol.reduce((s, v) => s + v, 0)));
+    const notes = [
+      inCol.length && t(`• ค่าในคอลัมน์ "${col?.name}" รวม ฿${sum} (${inCol.length} แถว) จะถูกหักออกจากยอดเดือนนี้`, `• Values in "${col?.name}" totalling ฿${sum} (${inCol.length} rows) will be removed from this month's total`),
+      inCol.length && colId === "legacy" && t("• คอลัมน์นี้เก็บยอดที่กรอกไว้ก่อนเดือนนี้แบ่งคอลัมน์", "• This column holds the amounts entered before this month used columns"),
+      !nextCols.length && t("• เป็นคอลัมน์สุดท้าย: เดือนนี้จะกลับเป็นช่องเดียว แต่ละแถวเหลือเฉพาะยอดในช่อง \"อื่น ๆ\" (ถ้ามี)", "• Last column: this month goes back to one box per row, keeping only the \"Other\" amount (if any)"),
+      t("• จะมีผลจริงเมื่อกด \"บันทึก\"", "• Takes effect when you press \"Save\""),
+      t("• กด \"ยกเลิก\" เพื่อคืนคอลัมน์และค่าที่กรอกไว้", "• Press \"Cancel\" to restore the column and entered values"),
+    ].filter(Boolean);
+    if (!(await uiConfirm(t("ลบคอลัมน์นี้เฉพาะเดือนนี้?", "Delete this column for this month only?") + "\n\n" + notes.join("\n"), { danger: true, okLabel: t("ลบคอลัมน์","Delete column") }))) return;
     const nextDraft = { ...draftAdd };
     Object.keys(nextDraft).forEach(k => { if (k.endsWith(`:${colId}`)) delete nextDraft[k]; });
     nextDraft.$columns = nextCols;
+    // ช่องเดียวต้องเริ่มจากยอด "อื่น ๆ" ไม่ใช่ยอดรวมที่บันทึกไว้ ซึ่งยังรวมคอลัมน์ที่เพิ่งลบ (เดิมลบ 20,000 + 10,000 หมดแล้วกลับมา 30,000)
+    if (!nextCols.length) leaf.forEach(r => { const o = lockedOther(r.code, month); if (o) nextDraft[r.code] = o; else delete nextDraft[r.code]; });
     setDraftAdd(nextDraft);
     // ไม่ saveAdditions ที่นี่ — รอกด "บันทึก" (handleSave) เท่านั้น เพื่อให้ยกเลิกได้
   };

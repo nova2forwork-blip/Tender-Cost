@@ -227,7 +227,7 @@ export const ssMerge = async (key, prev, next, opts = {}) => {
     let server = null;
     try { server = JSON.parse(row.value); } catch { server = null; }
     const m = mergeForWrite(server, prev, next);   // มีคนอื่นแก้ระหว่างทาง → รวมแทนการทับ
-    return m !== next && opts.normalize ? opts.normalize(m) : m;
+    return m !== next && opts.normalize ? opts.normalize(m, server) : m;
   };
   const cur = await _sgRaw(key);
   const toWrite = combine(cur);
