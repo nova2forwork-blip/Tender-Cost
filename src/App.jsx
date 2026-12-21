@@ -254,9 +254,9 @@ export default function App() {
     mark();
     // หลังรวมงานของเครื่องอื่นเข้ามา: คำนวณยอดแม่ใหม่ (Tender / รายเดือน) ให้ตรงกับข้อมูลย่อย
     const pid = (key.match(/^tcs-(?:tenders|additions)-(.+)$/) || [])[1];
-    const normalize = pid ? (v) => {
+    const normalize = pid ? (v, server) => {
       const extra = currentRef.current[`tcs-extra-${pid}`] || [];
-      return key.startsWith("tcs-tenders-") ? rollupTenders(v, extra) : rollupAdditions(v, extra, value);
+      return key.startsWith("tcs-tenders-") ? rollupTenders(v, extra) : rollupAdditions(v, extra, value, server);
     } : undefined;
     const attempt = () => { mark(); return (prev !== undefined ? ssMerge(key, prev, value, { normalize }) : ssOrThrow(key, value)); };
     const done = (written) => {

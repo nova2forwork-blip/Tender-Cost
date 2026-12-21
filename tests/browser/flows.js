@@ -164,6 +164,83 @@ const ok = (n, c, x = "") => { c ? pass++ : fail++; if (!c) console.log("  ✗",
     await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(300);
     const o = (await kv("tcs-additions-p1"))["2026-10"]; ok("รวมสองเครื่อง: 50,000.10 + 0.20 + 7 = 50,007.30", o["511010"] === 50007.3 && o["511010:k1"] === 0.2 && o["511010:k2"] === 7, JSON.stringify(o));
   });
+  // ลบคอลัมน์สุดท้ายของเดือน (1.0.036) · งบยกมา 111,111 + 3% = 114,444.33: เหลือเฉพาะยอด "อื่น ๆ" เหมือนลบคอลัมน์อื่น · เดิมลบ Col one 20,000 + Col two 10,000 หมดแล้วยอดเก่า 30,000 กลับมาเข้างบ
+  const COLS2 = [{ id: "k1", name: "Col one" }, { id: "k2", name: "Col two" }], NOV = { $saved: true, $columns: COLS2, "511010": 30000, "511010:k1": 20000, "511010:k2": 10000 };
+  const qsNov = async (page, project, nov) => {
+    await page.evaluate((v) => { window.__KV["tcs-additions-p1"] = { "2026-11": v }; }, nov);
+    await project(); await page.getByText("รายการเพิ่มรายเดือน").click(); await page.locator("[data-month='2026-11']").first().click(); await page.waitForTimeout(250);
+    const dlg = page.locator("[data-ui-dialog]");
+    return {
+      nov: async () => (await page.evaluate(() => window.__KV["tcs-additions-p1"]))["2026-11"],
+      cum: async () => ((await page.locator("tr[data-qsm-row='511010']").first().innerText()).match(/=\s*([-\d,.]+)\s*$/) || [])[1],
+      edit: async () => { await page.locator("button", { hasText: /^\s*แก้ไขเดือนนี้/ }).first().click(); await page.waitForTimeout(150); },
+      save: async () => { await page.locator("button", { hasText: /^\s*บันทึก/ }).first().click(); await page.waitForTimeout(350); },
+      cancel: async () => { await page.locator("button", { hasText: /✕\s*ยกเลิก/ }).first().click(); await page.waitForTimeout(150); if (await dlg.count()) { await dlg.locator("[data-ui-ok]").click(); await page.waitForTimeout(150); } },
+      del: async (name, yes = true) => { await page.locator("th", { hasText: name }).first().locator("button").click(); const msg = (await dlg.innerText()).replace(/\s+/g, " ");
+        await dlg.locator(yes ? "[data-ui-ok]" : "[data-ui-cancel]").click(); await page.waitForTimeout(200); return msg; },
+      add: async (name) => { await page.locator("button", { hasText: "+ เพิ่มรายการ" }).click(); await page.getByPlaceholder("ชื่อ เช่น CC#17").fill(name); await page.keyboard.press("Enter"); await page.waitForTimeout(200); },
+      type1: async (v) => { const c = page.locator("tr[data-qsm-row='511010'] input").first(); await c.focus(); await page.waitForTimeout(80); await c.fill(v); await c.press("Tab"); await page.waitForTimeout(120); },
+    };
+  };
+  const novIs = (n, o, want) => ok(n, JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith("511010")))) === JSON.stringify(want) && Array.isArray(o.$columns), JSON.stringify(o));
+  await run("QS ลบคอลัมน์สุดท้าย", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, NOV);
+    await h.edit(); const m1 = await h.del("Col one");
+    ok("เตือนก่อนลบ: บอกยอดที่จะหัก ฿20,000.00 (1 แถว) ยังไม่ใช่คอลัมน์สุดท้าย", /Col one" รวม ฿20,000\.00 \(1 แถว\) จะถูกหักออก/.test(m1) && !/คอลัมน์สุดท้าย/.test(m1), m1);
+    ok("ลบ Col one: สะสม 124,444.33", await h.cum() === "124,444.33", await h.cum());
+    const m0 = await h.del("Col two", false); ok("กดยกเลิกในกล่องเตือน: คอลัมน์ยังอยู่ ยอดไม่เปลี่ยน", await h.cum() === "124,444.33" && await page.locator("th", { hasText: "Col two" }).count() > 0, `${await h.cum()} | ${m0}`);
+    const m2 = await h.del("Col two");
+    ok("เตือนคอลัมน์สุดท้าย: ฿10,000.00 + กลับเป็นช่องเดียว เหลือเฉพาะ อื่น ๆ", /฿10,000\.00 \(1 แถว\)/.test(m2) && /เป็นคอลัมน์สุดท้าย: เดือนนี้จะกลับเป็นช่องเดียว/.test(m2), m2);
+    ok("ลบคอลัมน์สุดท้าย: สะสม 114,444.33 (ไม่เด้งกลับ 144,444.33)", await h.cum() === "114,444.33", await h.cum());
+    await h.cancel(); ok("ยกเลิกการแก้ไข: คอลัมน์และยอด 144,444.33 กลับมา", await h.cum() === "144,444.33" && await page.locator("th", { hasText: "Col two" }).count() > 0, await h.cum());
+    await h.edit(); await h.del("Col two"); await h.del("Col one"); await h.save();
+    novIs("ลบสลับลำดับ (Col two ก่อน) แล้วบันทึก: ไม่มียอดเดือนนี้ ไม่มีคอลัมน์ค้าง", await h.nov(), {});
+    const card = async (label) => (await page.locator(".stat-card", { hasText: label }).first().locator(".stat-val").innerText()).replace(/\s+/g, "");
+    ok("หลังบันทึก: สะสม 114,444.33 · การ์ด เพิ่มเดือนนี้ ฿0 · รวมสะสมถึงเดือนนี้ ฿320,444 (ทั้งโครงการ: 114,444 + รหัส 511015 206,000)", await h.cum() === "114,444.33" && await card("เพิ่มเดือนนี้") === "฿0" && await card("รวมสะสมถึงเดือนนี้") === "฿320,444", `${await h.cum()} · ${await card("เพิ่มเดือนนี้")} · ${await card("รวมสะสมถึงเดือนนี้")}`);
+  });
+  await run("QS ลบคอลัมน์หมดแล้วเพิ่มคอลัมน์ใหม่", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, NOV);
+    await h.edit(); await h.del("Col one"); await h.del("Col two"); await h.add("CC#17");
+    ok("เพิ่มคอลัมน์ใหม่หลังลบหมด: ยอดเก่า 30,000 ไม่เด้งกลับ (สะสม 114,444.33)", await h.cum() === "114,444.33", await h.cum());
+    await h.save(); novIs("บันทึก: ไม่มียอด ไม่มีค่าค้างใน รายการหลัก", await h.nov(), {});
+  });
+  // ข้อมูลเก่ามีค่าคอลัมน์ "รายการหลัก" ค้าง (เช่นจากการรวมสองเครื่องก่อน 1.0.036) ในเดือนที่ไม่มีคอลัมน์: เพิ่มคอลัมน์แรกแล้วค่าค้าง 9,000 ต้องไม่โผล่เป็นยอด
+  await run("QS เพิ่มคอลัมน์แรก ข้อมูลเก่ามีค่าค้าง", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, { $saved: true, $columns: [], "511010:legacy": 9000 });
+    ok("ก่อนแก้: ไม่มียอดเดือนนี้ (สะสม 114,444.33)", await h.cum() === "114,444.33", await h.cum());
+    await h.edit(); await h.add("CC#17"); ok("เพิ่มคอลัมน์แรก: ค่าค้าง 9,000 ไม่โผล่ (สะสม 114,444.33)", await h.cum() === "114,444.33", await h.cum());
+    await h.save(); novIs("บันทึก: ไม่มียอด ไม่มีค่าค้าง", await h.nov(), {});
+  });
+  await run("QS ลบ รายการหลัก (ยอดก่อนแบ่งคอลัมน์)", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, { $saved: true, "511010": 30000 });
+    await h.edit(); await h.add("CC#17"); ok("เพิ่มคอลัมน์แรก: ยอด 30,000 ย้ายไป รายการหลัก (สะสม 144,444.33)", await h.cum() === "144,444.33", await h.cum());
+    const m = await h.del("รายการหลัก");
+    ok("เตือน: รายการหลัก ฿30,000.00 + เก็บยอดก่อนแบ่งคอลัมน์", /รายการหลัก" รวม ฿30,000\.00 \(1 แถว\)/.test(m) && /เก็บยอดที่กรอกไว้ก่อนเดือนนี้แบ่งคอลัมน์/.test(m), m);
+    await h.del("CC#17"); ok("ลบทั้งสองคอลัมน์: สะสม 114,444.33", await h.cum() === "114,444.33", await h.cum());
+    await h.save(); novIs("บันทึก: ไม่มียอด", await h.nov(), {});
+  });
+  await run("QS ลบคอลัมน์หมด เดือนที่มียอด อื่น ๆ", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, { $saved: true, $columns: COLS2, "511010": 50000.3, "511010:k1": 0.2 });
+    await h.edit(); await h.del("Col one"); await h.del("Col two");
+    ok("ลบหมด: เหลือยอด อื่น ๆ 50,000.10 (สะสม 164,444.43)", await h.cum() === "164,444.43", await h.cum());
+    await h.add("CC#17"); ok("เพิ่มคอลัมน์ใหม่: อื่น ๆ ไม่ถูกนับสองครั้ง (สะสม 164,444.43 ไม่ใช่ 214,444.53)", await h.cum() === "164,444.43", await h.cum());
+    await h.save(); novIs("บันทึก: 50,000.10 ไม่มีค่าใน รายการหลัก", await h.nov(), { "511010": 50000.1 });
+  });
+  // สองเครื่อง: ยอดหลังรวม = ยอด "อื่น ๆ" + คอลัมน์ที่ยังเหลือจริง · ฝั่งที่ลบคอลัมน์หมดเป็นเจ้าของช่องเดียวของเดือนนั้น
+  await run("QS ลบคอลัมน์สุดท้าย + อีกเครื่องบันทึกแทรก", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, NOV);
+    await h.edit(); await h.del("Col one"); await h.del("Col two");
+    await page.evaluate((v) => { window.__KV["tcs-additions-p1"]["2026-11"] = v; }, { ...NOV, "511010": 32000, "511010:k2": 12000 });
+    await h.save(); novIs("เราลบหมด อีกเครื่องแก้ Col two 12,000: ยอดเราอยู่ (0) ไม่มี 32,000 กลับมา", await h.nov(), {});
+    ok("จอหลังรวม: สะสม 114,444.33", await h.cum() === "114,444.33", await h.cum());
+  });
+  await run("QS อีกเครื่องลบคอลัมน์หมด แล้วเราบันทึกทีหลัง", "qs", {}, async ({ page, project }) => {
+    const h = await qsNov(page, project, NOV);
+    await h.edit(); await h.type1("25000"); ok("เราพิมพ์ Col one 25,000: สะสม 149,444.33", await h.cum() === "149,444.33", await h.cum());
+    await page.evaluate(() => { window.__KV["tcs-additions-p1"]["2026-11"] = { $saved: true, $columns: [], "511010": 5000 }; });
+    await h.save(); novIs("อีกเครื่องลบหมดแล้วพิมพ์ช่องเดียว 5,000: ยอดของเครื่องนั้นอยู่ ค่าคอลัมน์ของเราไม่ค้าง", await h.nov(), { "511010": 5000 });
+    ok("จอหลังรวม: สะสม 119,444.33", await h.cum() === "119,444.33", await h.cum());
+  });
   // แถวไม่หายตอนพิมพ์ (1.0.033): กติกา = ค่าที่บันทึกแล้ว "หรือ" ที่กำลังพิมพ์ ไม่เป็น 0 · ป้าย "รวม N รายการ" นับเฉพาะแถวที่เห็น
   const countIs = async (page, n, rows, want, re) => { const shown = await page.locator(rows).count(), lbl = (await page.locator("[data-qs-count]").innerText()).trim();
     ok(n, shown === want && re.test(lbl) && lbl.includes(String(shown)), `แถว ${shown} · ป้าย "${lbl}"`); };

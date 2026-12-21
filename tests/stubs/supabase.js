@@ -13,8 +13,9 @@ export const ss = async (k, v) => { try { await ssOrThrow(k, v); } catch { /* à¸
 export const ssMerge = async (k, prev, next, opts = {}) => {
   if (has("__DENY", k)) { const e = new Error("permission denied"); e.code = "42501"; throw e; }
   if (has("__FAIL", k)) throw new Error("injected failure " + k);
-  let m = k in KV ? mergeForWrite(clone(KV[k]), prev, next) : next;
-  if (m !== next && opts.normalize) m = opts.normalize(m);
+  const server = k in KV ? clone(KV[k]) : null;
+  let m = server ? mergeForWrite(clone(server), prev, next) : next;
+  if (m !== next && opts.normalize) m = opts.normalize(m, server);
   KV[k] = clone(m); window.__WRITES.push(k); return clone(m);
 };
 export const sdOrThrow = async (k) => { if (has("__FAIL", k)) throw new Error("injected failure " + k); delete KV[k]; };

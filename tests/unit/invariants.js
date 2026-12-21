@@ -148,6 +148,14 @@ rule("รับของไม่ครบ → แยก จ่ายแล้�
   rule("รวมสองเครื่อง: ยอดก่อนแยกคอลัมน์ไม่หาย", A.rollupAdditions(merged, [], ours).m[511010] === 50027, A.rollupAdditions(merged, [], ours).m);
   rule("roll-up ข้อมูลชุดเดียว (ไม่มี ref): ยอดเดิม", A.rollupAdditions(ours).m[511010] === 50020, A.rollupAdditions(ours).m);
   rule("ยอดเก่า + คอลัมน์ ปัดสตางค์", A.monthColsTotal(50000.1, { "a:k1": 0.2 }, "a", cols) === 50000.3, A.monthColsTotal(50000.1, { "a:k1": 0.2 }, "a", cols)); }
+// อีกเครื่องลบคอลัมน์ของเดือนจนหมดแล้วพิมพ์ช่องเดียว 5,000 · เราบันทึก k1 = 25,000 ทีหลัง: ค่าคอลัมน์ของเราไม่มีที่อยู่ → ยึดช่องเดียวของเครื่องนั้น
+{ const ours = { m: { $columns: [{ id: "k1" }], 511010: 25000, "511010:k1": 25000 } }, server = { m: { $columns: [], 511010: 5000 } };
+  const r = A.rollupAdditions({ m: { $columns: [], 511010: 25000, "511010:k1": 25000 } }, [], ours, server).m;
+  rule("รวมสองเครื่อง: อีกเครื่องลบคอลัมน์หมด → ยอดช่องเดียวของเครื่องนั้น ไม่มีค่าคอลัมน์ค้าง", r[511010] === 5000 && !("511010:k1" in r), r);
+  const r0 = A.rollupAdditions({ m: { $columns: [], 511010: 25000 } }, [], ours, { m: { $columns: [] } }).m;
+  rule("รวมสองเครื่อง: อีกเครื่องลบคอลัมน์หมดและไม่มียอด → ไม่มียอดเดือนนี้", !(511010 in r0), r0);
+  const mine = { m: { $columns: [], 511010: 7 } };
+  rule("เราเองลบคอลัมน์หมด (ref ไม่มีคอลัมน์): ไม่แตะยอด", A.rollupAdditions(mine, [], mine, server).m[511010] === 7, A.rollupAdditions(mine, [], mine, server).m); }
 
 Object.entries(fails).forEach(([k, f]) => console.log(`  ✗ ${k}  ×${f.n}/${checks[k]}  ${JSON.stringify(f.ex[0]).slice(0, 300)}`));
 const total = Object.keys(checks).length, bad = Object.keys(fails).length;
